@@ -7,7 +7,8 @@
     "dev": "bun run --hot server/index.ts",
     "start": "bun run server/index.ts",
     "ui:dev": "cd ui && bun dev",
-    "ui:build": "cd ui && bun run build"
+    "ui:build": "cd ui && bun run build",
+    "init": "./scripts/start.sh"
   },
   "devDependencies": {
     "@types/bcryptjs": "^3.0.0",
