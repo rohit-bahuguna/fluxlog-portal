@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import { useAuth } from '../hooks/useAuth'
+import { Link } from 'wouter'
 
 interface LayoutProps {
   children: ComponentChildren
@@ -19,7 +20,7 @@ export function Layout({ children, currentPath }: LayoutProps) {
   return (
     <div class="bg-[#10131a] text-[#e1e2ec] flex h-screen overflow-hidden antialiased">
       {/* Sidebar Navigation */}
-      <aside class="bg-[#1d2027] border-r border-[#424754] w-[240px] h-full flex flex-col z-40 shrink-0">
+      <aside class="bg-[#1d2027] border-r border-[#424754] w-60 h-full flex flex-col z-40 shrink-0">
         {/* Brand */}
         <div class="p-4 border-b border-[#424754] flex items-center gap-3">
           <div class="w-8 h-8 rounded-full bg-[#3b82f6] flex items-center justify-center shrink-0">
@@ -28,7 +29,7 @@ export function Layout({ children, currentPath }: LayoutProps) {
             </span>
           </div>
           <div class="flex flex-col overflow-hidden">
-            <span class="font-bold text-sm text-[#e1e2ec] tracking-tight truncate">QBH Monitoring</span>
+            <span class="font-bold text-sm text-[#e1e2ec] tracking-tight truncate">FluxLog</span>
             <span class="text-[10px] font-mono text-[#8c909f] uppercase tracking-wider">v2.3.1-PRO</span>
           </div>
         </div>
@@ -38,7 +39,7 @@ export function Layout({ children, currentPath }: LayoutProps) {
           {navItems.map((item) => {
             const isActive = currentPath === item.path
             return (
-              <a
+              <Link
                 key={item.path}
                 href={item.path}
                 class={`flex items-center gap-3 px-4 py-2.5 text-sm transition-all duration-150 ${
@@ -49,7 +50,7 @@ export function Layout({ children, currentPath }: LayoutProps) {
               >
                 <span class="material-symbols-outlined text-[20px]">{item.icon}</span>
                 <span>{item.label}</span>
-              </a>
+              </Link>
             )
           })}
         </nav>

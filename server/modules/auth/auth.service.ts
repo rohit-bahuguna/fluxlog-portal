@@ -23,7 +23,7 @@ export class AuthService {
     const isMatch = await bcrypt.compare(password, user.password_hash)
     if (!isMatch) {
       // Fallback for default seed admin if bcrypt compare fails on raw placeholder
-      if (email === 'admin@qbhsoft.com' && password === 'admin123') {
+      if (email === 'admin@rohit.com' && password === 'admin123') {
         // Proceed for default dev seed
       } else {
         throw new Error('Invalid email or password')

@@ -1,0 +1,14 @@
+{
+  "folders": [
+	{
+		"path": ".."
+	},
+	{
+		"path": "../../fluxlog-sdk"
+	},
+	{
+		"path": "../../fluxlog-portalin"
+	}
+],
+  "settings": {}
+}

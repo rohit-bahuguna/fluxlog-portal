@@ -11,6 +11,7 @@ import { formatIST } from '../utils/date'
 import { ErrorOccurrencesModal } from '../components/ErrorOccurrencesModal'
 import { CreateIssueModal } from '../components/CreateIssueModal'
 import { useAuth } from '../hooks/useAuth'
+import { Link } from 'wouter'
 
 export function DiagnosticLogs() {
   const { hasPermission } = useAuth()
@@ -348,12 +349,12 @@ export function DiagnosticLogs() {
                       </td>
 
                       <td class="p-3 font-mono text-[#3b82f6] text-[11px] whitespace-nowrap">
-                        <a
+                        <Link
                           href={`/session-replay?sessionId=${item.session_id}`}
                           class="hover:underline font-semibold"
                         >
                           {item.session_id ? item.session_id.split('_').pop() : 'session'}
-                        </a>
+                        </Link>
                       </td>
                       <td class="p-3 font-mono text-slate-400 text-[11px] whitespace-nowrap">
                         <span class="bg-[#090d16] border border-[#1e293b] px-2 py-0.5 rounded">

@@ -1,6 +1,6 @@
 import jwt from 'jsonwebtoken'
 
-const JWT_SECRET = process.env.JWT_SECRET || 'qbh-default-jwt-secret-key-change-in-production'
+const JWT_SECRET = process.env.JWT_SECRET || 'default-jwt-secret-key-change-in-production'
 
 export interface UserPayload {
   id: number
@@ -22,12 +22,22 @@ export function verifyToken(token: string): UserPayload | null {
 }
 
 export const authMiddleware = (app: any) =>
-  app.derive(({ headers, set }: any) => {
-    const authHeader = headers['authorization']
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  app.derive(({ headers, cookie }: any) => {
+    // 1. Check secure HttpOnly Cookie first
+    let token = cookie?.portal_token?.value
+
+    // 2. Fallback to Bearer token inside Authorization Header
+    if (!token) {
+      const authHeader = headers['authorization']
+      if (authHeader && authHeader.startsWith('Bearer ')) {
+        token = authHeader.substring(7)
+      }
+    }
+
+    if (!token) {
       return { user: null }
     }
-    const token = authHeader.substring(7)
+
     const user = verifyToken(token)
     return { user }
   })

@@ -8,6 +8,7 @@ import { SearchInput } from '../components/SearchInput'
 import { LoadingState } from '../components/States'
 import { apiRequest } from '../api/client'
 import { Server, ArrowUpDown } from 'lucide-preact'
+import { Link } from 'wouter'
 
 import { formatIST } from '../utils/date'
 
@@ -285,12 +286,12 @@ export function Overview() {
                       <td class="p-3 font-mono text-slate-400">{c.latency}</td>
                       <td class="p-3 font-mono text-slate-400">{c.memory}</td>
                       <td class="p-3 text-right">
-                        <a
+                        <Link
                           href={`/crash-center?client=${c.tenant_id}`}
                           class="inline-block bg-[#1e293b] hover:bg-[#334155] text-slate-200 border border-[#334155] px-2.5 py-1 rounded text-[11px] font-medium transition-colors"
                         >
                           View Logs
-                        </a>
+                        </Link>
                       </td>
                     </tr>
                   ))

@@ -6,16 +6,20 @@ export class ReportsService {
    */
   private static async getGlobalOccurrenceMap(tenantId?: string): Promise<Record<string, number>> {
     try {
-      const tenantFilter = tenantId ? `WHERE tenant_id = '${tenantId}' AND` : 'WHERE'
       const occurrencesMapRes: any = await clickhouse.query({
         query: `
           SELECT 
             multiIf(error_message != '', error_message, url != '', url, 'unknown_error') as err_key, 
             count() as count 
           FROM diagnostic_events 
-          ${tenantFilter} (event_type = 'error' OR event_type = 'network_error' OR http_status >= 400 OR error_message != '') 
+          WHERE ({useTenant: UInt8} = 0 OR tenant_id = {tenantId: String}) 
+            AND (event_type = 'error' OR event_type = 'network_error' OR http_status >= 400 OR error_message != '') 
           GROUP BY err_key
         `,
+        query_params: {
+          useTenant: tenantId ? 1 : 0,
+          tenantId: tenantId || '',
+        },
         format: 'JSONEachRow',
       })
       const occurrencesRows = await occurrencesMapRes.json()
@@ -64,17 +68,28 @@ export class ReportsService {
    */
   static async getAllDiagnostics(tenantId?: string, eventType?: string, page: number = 1, limit: number = 50) {
     try {
-      let filters: string[] = []
-      if (tenantId) filters.push(`tenant_id = '${tenantId}'`)
-      if (eventType && eventType !== 'ALL') filters.push(`event_type = '${eventType}'`)
-      const whereClause = filters.length > 0 ? `WHERE ${filters.join(' AND ')}` : ''
       const safePage = Math.max(1, page)
       const safeLimit = Math.max(1, Math.min(500, limit))
       const offset = (safePage - 1) * safeLimit
 
+      const queryParams = {
+        useTenant: tenantId ? 1 : 0,
+        tenantId: tenantId || '',
+        useType: (eventType && eventType !== 'ALL') ? 1 : 0,
+        eventType: eventType || '',
+        limit: safeLimit,
+        offset: offset,
+      }
+
       // Query total count for pagination
       const countRes: any = await clickhouse.query({
-        query: `SELECT count() as total FROM diagnostic_events ${whereClause}`,
+        query: `
+          SELECT count() as total 
+          FROM diagnostic_events 
+          WHERE ({useTenant: UInt8} = 0 OR tenant_id = {tenantId: String})
+            AND ({useType: UInt8} = 0 OR event_type = {eventType: String})
+        `,
+        query_params: queryParams,
         format: 'JSONEachRow',
       })
       const countRows = await countRes.json()
@@ -106,10 +121,12 @@ export class ReportsService {
             active_components,
             raw_payload
           FROM diagnostic_events
-          ${whereClause}
+          WHERE ({useTenant: UInt8} = 0 OR tenant_id = {tenantId: String})
+            AND ({useType: UInt8} = 0 OR event_type = {eventType: String})
           ORDER BY timestamp DESC
-          LIMIT ${safeLimit} OFFSET ${offset}
+          LIMIT {limit: UInt32} OFFSET {offset: UInt32}
         `,
+        query_params: queryParams,
         format: 'JSONEachRow',
       })
       const eventsRaw = await resultSet.json()
@@ -142,7 +159,6 @@ export class ReportsService {
    */
   static async getErrors(tenantId?: string, limit: number = 50) {
     try {
-      const tenantFilter = tenantId ? `AND tenant_id = '${tenantId}'` : ''
       const globalOccurrenceMap = await ReportsService.getGlobalOccurrenceMap(tenantId)
 
       const resultSet = await clickhouse.query({
@@ -159,10 +175,16 @@ export class ReportsService {
             active_components,
             raw_payload
           FROM diagnostic_events
-          WHERE event_type = 'error' ${tenantFilter}
+          WHERE event_type = 'error'
+            AND ({useTenant: UInt8} = 0 OR tenant_id = {tenantId: String})
           ORDER BY timestamp DESC
-          LIMIT ${limit}
+          LIMIT {limit: UInt32}
         `,
+        query_params: {
+          useTenant: tenantId ? 1 : 0,
+          tenantId: tenantId || '',
+          limit: limit,
+        },
         format: 'JSONEachRow',
       })
       const rawErrors = await resultSet.json()
@@ -204,9 +226,12 @@ export class ReportsService {
             active_components,
             raw_payload
           FROM diagnostic_events
-          WHERE session_id = '${sessionId}'
+          WHERE session_id = {sessionId: String}
           ORDER BY timestamp ASC
         `,
+        query_params: {
+          sessionId: sessionId,
+        },
         format: 'JSONEachRow',
       })
       const rawTimeline = await resultSet.json()
@@ -229,7 +254,6 @@ export class ReportsService {
    */
   static async getFreezes(tenantId?: string, limit: number = 50) {
     try {
-      const tenantFilter = tenantId ? `AND tenant_id = '${tenantId}'` : ''
       const resultSet = await clickhouse.query({
         query: `
           SELECT 
@@ -240,10 +264,16 @@ export class ReportsService {
             url,
             browser
           FROM diagnostic_events
-          WHERE event_type = 'ui_freeze' ${tenantFilter}
+          WHERE event_type = 'ui_freeze'
+            AND ({useTenant: UInt8} = 0 OR tenant_id = {tenantId: String})
           ORDER BY timestamp DESC
-          LIMIT ${limit}
+          LIMIT {limit: UInt32}
         `,
+        query_params: {
+          useTenant: tenantId ? 1 : 0,
+          tenantId: tenantId || '',
+          limit: limit,
+        },
         format: 'JSONEachRow',
       })
       return await resultSet.json()
@@ -257,11 +287,6 @@ export class ReportsService {
    */
   static async getActionLogs(tenantId?: string, module?: string, limit: number = 50) {
     try {
-      let filters = []
-      if (tenantId) filters.push(`tenant_id = '${tenantId}'`)
-      if (module) filters.push(`module = '${module}'`)
-      const whereClause = filters.length > 0 ? `WHERE ${filters.join(' AND ')}` : ''
-
       const resultSet = await clickhouse.query({
         query: `
           SELECT 
@@ -275,10 +300,18 @@ export class ReportsService {
             payload,
             ip_address
           FROM action_logs
-          ${whereClause}
+          WHERE ({useTenant: UInt8} = 0 OR tenant_id = {tenantId: String})
+            AND ({useModule: UInt8} = 0 OR module = {module: String})
           ORDER BY timestamp DESC
-          LIMIT ${limit}
+          LIMIT {limit: UInt32}
         `,
+        query_params: {
+          useTenant: tenantId ? 1 : 0,
+          tenantId: tenantId || '',
+          useModule: module ? 1 : 0,
+          module: module || '',
+          limit: limit,
+        },
         format: 'JSONEachRow',
       })
       return await resultSet.json()
@@ -292,17 +325,14 @@ export class ReportsService {
    */
   static async getErrorOccurrences(errorMessage?: string, url?: string, tenantId?: string) {
     try {
-      let filters: string[] = ["(event_type = 'error' OR event_type = 'network_error' OR http_status >= 400 OR error_message != '')"]
-      if (tenantId) filters.push(`tenant_id = '${tenantId}'`)
-      if (errorMessage) {
-        const safeErr = errorMessage.replace(/'/g, "\\'")
-        filters.push(`(error_message = '${safeErr}' OR url = '${safeErr}')`)
-      } else if (url) {
-        const safeUrl = url.replace(/'/g, "\\'")
-        filters.push(`url = '${safeUrl}'`)
+      const queryParams = {
+        useTenant: tenantId ? 1 : 0,
+        tenantId: tenantId || '',
+        useError: errorMessage ? 1 : 0,
+        error: errorMessage || '',
+        useUrlOnly: (!errorMessage && url) ? 1 : 0,
+        url: url || ''
       }
-
-      const whereClause = `WHERE ${filters.join(' AND ')}`
 
       // 1. Fetch total count & per-day breakdown from ClickHouse
       const dailyRes: any = await clickhouse.query({
@@ -311,10 +341,14 @@ export class ReportsService {
             toDate(timestamp) as day_date,
             count() as count
           FROM diagnostic_events
-          ${whereClause}
+          WHERE (event_type = 'error' OR event_type = 'network_error' OR http_status >= 400 OR error_message != '')
+            AND ({useTenant: UInt8} = 0 OR tenant_id = {tenantId: String})
+            AND ({useError: UInt8} = 0 OR error_message = {error: String} OR url = {error: String})
+            AND ({useUrlOnly: UInt8} = 0 OR url = {url: String})
           GROUP BY day_date
           ORDER BY day_date DESC
         `,
+        query_params: queryParams,
         format: 'JSONEachRow',
       })
       const dailyBreakdown = await dailyRes.json()
@@ -336,10 +370,14 @@ export class ReportsService {
             sync_trigger,
             active_components
           FROM diagnostic_events
-          ${whereClause}
+          WHERE (event_type = 'error' OR event_type = 'network_error' OR http_status >= 400 OR error_message != '')
+            AND ({useTenant: UInt8} = 0 OR tenant_id = {tenantId: String})
+            AND ({useError: UInt8} = 0 OR error_message = {error: String} OR url = {error: String})
+            AND ({useUrlOnly: UInt8} = 0 OR url = {url: String})
           ORDER BY timestamp DESC
           LIMIT 200
         `,
+        query_params: queryParams,
         format: 'JSONEachRow',
       })
       const occurrences = await occurrencesRes.json()

@@ -1,5 +1,5 @@
 {
-  "name": "qbh-monitoring",
+  "name": "fluxlog-portal",
   "module": "server/index.ts",
   "type": "module",
   "private": true,
@@ -13,7 +13,12 @@
   "devDependencies": {
     "@types/bcryptjs": "^3.0.0",
     "@types/bun": "latest",
-    "@types/jsonwebtoken": "^9.0.10"
+    "@types/jsonwebtoken": "^9.0.10",
+    "@typescript-eslint/eslint-plugin": "^8.66.0",
+    "@typescript-eslint/parser": "^8.66.0",
+    "drizzle-kit": "^0.31.10",
+    "eslint": "^10.8.1",
+    "eslint-plugin-preact": "^0.1.0"
   },
   "peerDependencies": {
     "typescript": "^5"
@@ -23,6 +28,7 @@
     "@elysiajs/cors": "^1.4.2",
     "@elysiajs/static": "^1.4.10",
     "bcryptjs": "^3.0.3",
+    "drizzle-orm": "^0.45.2",
     "elysia": "^1.4.29",
     "jsonwebtoken": "^9.0.3",
     "mysql2": "^3.23.2"

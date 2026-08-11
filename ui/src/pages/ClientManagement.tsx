@@ -1,197 +1,402 @@
-import { useState, useEffect } from "preact/hooks";
-import { AppShell } from "../components/AppShell";
-import { SearchInput } from "../components/SearchInput";
-import { Modal } from "../components/Modal";
-import { LoadingState } from "../components/States";
-import { apiRequest } from "../api/client";
-import { Server, Key, RefreshCw, X } from "lucide-preact";
+import { useState, useEffect } from 'preact/hooks'
+import { AppShell } from '../components/AppShell'
+import { SearchInput } from '../components/SearchInput'
+import { Modal } from '../components/Modal'
+import { LoadingState } from '../components/States'
+import { apiRequest } from '../api/client'
+import { Server, Key, X, Copy, Check, Globe, HelpCircle } from 'lucide-preact'
+
+type SDKTab = 'vanilla' | 'react' | 'angular' | 'vue'
 
 export function ClientManagement() {
-  const [clients, setClients] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [clients, setClients] = useState<any[]>([])
+  const [loading, setLoading] = useState(true)
 
   // Filters & Inputs
-  const [clientSearch, setClientSearch] = useState("");
-  const [isRegisterClientOpen, setIsRegisterClientOpen] = useState(false);
-  const [clientName, setClientName] = useState("");
-  const [tenantId, setTenantId] = useState("");
-  const [clientEnv, setClientEnv] = useState("Production");
-  const [notification, setNotification] = useState<string | null>(null);
+  const [clientSearch, setClientSearch] = useState('')
+  const [isRegisterClientOpen, setIsRegisterClientOpen] = useState(false)
+  const [clientName, setClientName] = useState('')
+  const [tenantId, setTenantId] = useState('')
+  const [allowedOriginsInput, setAllowedOriginsInput] = useState('')
+  
+  // Details View & SDK Tabs
+  const [selectedClient, setSelectedClient] = useState<any | null>(null)
+  const [sdkTab, setSdkTab] = useState<SDKTab>('vanilla')
+  const [copiedText, setCopiedText] = useState<string | null>(null)
+  
+  // Notification State
+  const [notification, setNotification] = useState<string | null>(null)
 
   const loadClients = () => {
-    setLoading(true);
-    apiRequest<any[]>("/clients")
-      .then((cList) => setClients(cList || []))
-      .catch((err) => console.error("Failed to load client tenant data", err))
-      .finally(() => setLoading(false));
-  };
+    setLoading(true)
+    apiRequest<any[]>('/clients')
+      .then((cList) => {
+        setClients(cList || [])
+        if (cList && cList.length > 0 && !selectedClient) {
+          setSelectedClient(cList[0])
+        } else if (cList) {
+          // Keep selection updated
+          const updated = cList.find((c) => c.id === selectedClient?.id)
+          if (updated) setSelectedClient(updated)
+        }
+      })
+      .catch((err) => console.error('Failed to load clients', err))
+      .finally(() => setLoading(false))
+  }
 
   useEffect(() => {
-    loadClients();
-  }, []);
+    loadClients()
+  }, [])
 
   const handleRegisterClient = async (e: Event) => {
-    e.preventDefault();
+    e.preventDefault()
     try {
-      const res = await apiRequest("/clients", {
-        method: "POST",
-        body: JSON.stringify({ name: clientName, tenantId, env: clientEnv }),
-      });
+      const res = await apiRequest('/clients', {
+        method: 'POST',
+        body: JSON.stringify({ 
+          name: clientName, 
+          tenantId, 
+          allowedOrigins: allowedOriginsInput 
+        }),
+      })
       setNotification(
-        `Client Registered! Generated API Secret Key: ${res.apiKey} (Save this key now as it will be masked).`,
-      );
-      setIsRegisterClientOpen(false);
-      setClientName("");
-      setTenantId("");
-      loadClients();
+        `Client Registered! Secret key: ${res.apiKey} (Copy this key now, it will be masked next time).`
+      )
+      setIsRegisterClientOpen(false)
+      setClientName('')
+      setTenantId('')
+      setAllowedOriginsInput('')
+      loadClients()
     } catch (err: any) {
-      alert(err.message || "Failed to register client");
+      alert(err.message || 'Failed to register client')
     }
-  };
+  }
 
-  // Mask API key helper
+  const handleUpdateOrigins = async (c: any, newOrigins: string) => {
+    try {
+      await apiRequest(`/clients/${c.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          isActive: Boolean(c.isActive),
+          allowedOrigins: newOrigins || null,
+        }),
+      })
+      loadClients()
+    } catch (err: any) {
+      alert(err.message || 'Failed to update origins')
+    }
+  }
+
+  const handleToggleActive = async (c: any) => {
+    try {
+      await apiRequest(`/clients/${c.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          isActive: !c.isActive,
+          allowedOrigins: c.allowedOrigins,
+        }),
+      })
+      loadClients()
+    } catch (err: any) {
+      alert(err.message || 'Failed to update status')
+    }
+  }
+
+  const handleCopy = (text: string, label: string) => {
+    navigator.clipboard.writeText(text)
+    setCopiedText(label)
+    setTimeout(() => setCopiedText(null), 2000)
+  }
+
   const maskApiKey = (key: string) => {
-    if (!key) return "qbh_live_••••••••";
-    if (key.length <= 12) return `${key.slice(0, 8)}••••`;
-    return `${key.slice(0, 10)}••••••••${key.slice(-4)}`;
-  };
+    if (!key) return 'flux_live_••••••••'
+    if (key.length <= 16) return `${key.slice(0, 10)}••••`
+    return `${key.slice(0, 14)}••••••••${key.slice(-4)}`
+  }
+
+  const getDsn = (c: any) => {
+    if (!c) return ''
+    return `${window.location.origin}/${c.tenantId}?key=${c.apiKey}`
+  }
+
+  const getIntegrationCode = (c: any) => {
+    const dsn = getDsn(c)
+    switch (sdkTab) {
+      case 'react':
+        return `import React from 'react'
+import ReactDOM from 'react-dom'
+import { FluxLogProvider } from '@fluxlog/react'
+import App from './App'
+
+ReactDOM.render(
+  <FluxLogProvider dsn="${dsn}">
+    <App />
+  </FluxLogProvider>,
+  document.getElementById('root')
+)`
+      case 'angular':
+        return `import { NgModule } from '@angular/core'
+import { FluxLogModule } from '@fluxlog/angular'
+import { AppComponent } from './app.component'
+
+@NgModule({
+  declarations: [AppComponent],
+  imports: [
+    FluxLogModule.forRoot({
+      dsn: '${dsn}',
+      debug: false
+    })
+  ],
+  bootstrap: [AppComponent]
+})
+export class AppModule { }`
+      case 'vue':
+        return `import { createApp } from 'vue'
+import { FluxLogVue } from '@fluxlog/vue'
+import App from './App.vue'
+
+const app = createApp(App)
+
+app.use(FluxLogVue, {
+  dsn: '${dsn}',
+  debug: false
+})
+
+app.mount('#app')`
+      case 'vanilla':
+      default:
+        return `<script src="https://cdn.jsdelivr.net/npm/@fluxlog/browser/dist/index.global.js"></script>
+<script>
+  FluxLog.init({
+    dsn: "${dsn}",
+    debug: false
+  });
+</script>`
+    }
+  }
 
   const filteredClients = clients.filter((c) => {
-    const q = clientSearch.toLowerCase();
-    return (
-      (c.name || "").toLowerCase().includes(q) ||
-      (c.tenant_id || "").toLowerCase().includes(q)
-    );
-  });
+    const q = clientSearch.toLowerCase()
+    return (c.name || '').toLowerCase().includes(q) || (c.tenant_id || '').toLowerCase().includes(q)
+  })
 
   return (
     <AppShell currentPath="/client-management" onRefresh={loadClients}>
       {notification && (
-        <div class="bg-emerald-950/60 border border-emerald-800/50 text-emerald-300 p-3 rounded text-xs mb-6 flex items-center justify-between font-mono">
+        <div class="bg-emerald-950/60 border border-emerald-800/50 text-emerald-300 p-3.5 rounded text-xs mb-6 flex items-center justify-between font-mono">
           <span>{notification}</span>
-          <button
-            type="button"
-            onClick={() => setNotification(null)}
-            class="hover:text-white"
-          >
+          <button type="button" onClick={() => setNotification(null)} class="hover:text-white ml-2">
             <X class="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
-      {/* Registered ERP Client Tenants & API Key Management */}
-      <div class="bg-[#1d2027] border border-[#1e293b] rounded overflow-hidden">
-        <div class="p-4 border-b border-[#1e293b] flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#090d16]/40">
-          <div class="flex items-center gap-2">
-            <Server class="w-4 h-4 text-slate-400" />
-            <span class="text-xs font-mono font-bold uppercase tracking-wider text-slate-200">
-              Registered ERP Client Tenant API Keys ({filteredClients.length})
-            </span>
-          </div>
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Left 2 Columns: Client Keys List */}
+        <div class="lg:col-span-2 space-y-4">
+          <div class="bg-[#1d2027] border border-[#1e293b] rounded overflow-hidden shadow-xl">
+            <div class="p-4 border-b border-[#1e293b] flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#090d16]/40">
+              <div class="flex items-center gap-2">
+                <Server class="w-4 h-4 text-[#adc6ff]" />
+                <span class="text-xs font-mono font-bold uppercase tracking-wider text-slate-200">
+                  Registered Clients & Keys ({filteredClients.length})
+                </span>
+              </div>
 
-          <div class="flex items-center gap-2">
-            <SearchInput
-              value={clientSearch}
-              onInput={setClientSearch}
-              placeholder="Search client name, tenant ID..."
-            />
+              <div class="flex items-center gap-2">
+                <SearchInput value={clientSearch} onInput={setClientSearch} placeholder="Search clients..." />
+                <button
+                  type="button"
+                  onClick={() => setIsRegisterClientOpen(true)}
+                  class="bg-[#3b82f6] hover:bg-blue-600 text-white text-xs font-semibold px-3 py-1.5 rounded flex items-center gap-1.5 transition-colors shrink-0 font-mono"
+                >
+                  <Key class="w-3.5 h-3.5" /> Register Client
+                </button>
+              </div>
+            </div>
 
-            <button
-              type="button"
-              onClick={() => setIsRegisterClientOpen(true)}
-              class="bg-[#3b82f6] hover:bg-blue-600 text-white text-xs font-semibold px-3 py-1.5 rounded flex items-center gap-1.5 transition-colors shrink-0"
-            >
-              <Key class="w-3.5 h-3.5" /> Register New ERP Client
-            </button>
+            {loading ? (
+              <LoadingState message="Loading client registry..." />
+            ) : (
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr class="bg-[#090d16] border-b border-[#1e293b] text-slate-400 font-mono text-[10px] uppercase">
+                      <th class="p-3">Client Name</th>
+                      <th class="p-3">Tenant ID</th>
+                      <th class="p-3">API Key (Masked)</th>
+                      <th class="p-3 text-center">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-[#1e293b] font-sans">
+                    {filteredClients.map((c) => (
+                      <tr
+                        key={c.id}
+                        onClick={() => setSelectedClient(c)}
+                        class={`cursor-pointer transition-colors ${
+                          selectedClient?.id === c.id ? 'bg-[#3a4a5f]/20' : 'hover:bg-[#1e293b]/40'
+                        }`}
+                      >
+                        <td class="p-3 font-semibold text-white">{c.name}</td>
+                        <td class="p-3 font-mono text-[#adc6ff]">{c.tenantId}</td>
+                        <td class="p-3 font-mono text-slate-400">
+                          <span class="bg-[#090d16] border border-[#1e293b] px-2 py-0.5 rounded text-[11px]">
+                            {maskApiKey(c.apiKey)}
+                          </span>
+                        </td>
+                        <td class="p-3 text-center">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleToggleActive(c)
+                            }}
+                            class={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase transition-all ${
+                              c.isActive
+                                ? 'bg-emerald-950 border border-emerald-800 text-emerald-400'
+                                : 'bg-red-950 border border-red-800 text-red-400'
+                            }`}
+                          >
+                            {c.isActive ? 'Active' : 'Suspended'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {filteredClients.length === 0 && (
+                      <tr>
+                        <td colSpan={4} class="p-6 text-center text-slate-500 font-mono">
+                          No registered clients found.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
 
-        {loading ? (
-          <LoadingState message="Loading client tenants..." />
-        ) : (
-          <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr class="bg-[#090d16] border-b border-[#1e293b] text-slate-400 font-mono text-[11px] uppercase">
-                  <th class="p-3 text-center">Actions</th>
-                  <th class="p-3">Client Name</th>
-                  <th class="p-3">Tenant ID</th>
-                  <th class="p-3">Environment</th>
-                  <th class="p-3">Secret API Key (Masked)</th>
-                  <th class="p-3">Registered Date</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-[#1e293b] font-sans">
-                {filteredClients.map((c) => (
-                  <tr
-                    key={c.id}
-                    class="hover:bg-[#1e293b]/40 transition-colors"
+        {/* Right 1 Column: DSN & Integration Guides */}
+        <div class="lg:col-span-1">
+          {selectedClient ? (
+            <div class="bg-[#1d2027] border border-[#1e293b] rounded p-5 space-y-5 shadow-xl">
+              <div>
+                <h3 class="text-xs font-mono font-bold uppercase tracking-wider text-white border-b border-[#1e293b] pb-2 mb-3 flex items-center gap-1.5">
+                  <Globe class="w-3.5 h-3.5 text-[#adc6ff]" /> Configuration Details
+                </h3>
+                <div class="space-y-1 text-slate-300">
+                  <div class="text-[11px]"><span class="text-slate-500 font-mono">Name:</span> {selectedClient.name}</div>
+                  <div class="text-[11px] font-mono"><span class="text-slate-500">Project:</span> {selectedClient.tenantId}</div>
+                </div>
+              </div>
+
+              {/* DSN Copy Area */}
+              <div class="space-y-1.5">
+                <span class="block font-mono text-[9px] font-bold uppercase text-slate-400">Connection DSN String</span>
+                <div class="flex items-center gap-1 bg-[#090d16] border border-[#1e293b] rounded p-2 overflow-hidden">
+                  <input
+                    type="text"
+                    readOnly
+                    value={getDsn(selectedClient)}
+                    class="bg-transparent text-[10px] font-mono text-[#adc6ff] flex-1 outline-none"
+                  />
+                  <button
+                    onClick={() => handleCopy(getDsn(selectedClient), 'dsn')}
+                    class="text-slate-400 hover:text-white p-1"
+                    title="Copy DSN String"
                   >
-                    <td class="p-3 text-center whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          alert(
-                            `API Key rotated for ${c.name}. New secret key issued.`,
-                          )
-                        }
-                        class="bg-[#1e293b] hover:bg-[#334155] text-slate-300 border border-[#334155] px-2.5 py-1 rounded text-[11px] font-mono transition-colors inline-flex items-center gap-1"
-                      >
-                        <RefreshCw class="w-3 h-3" /> Rotate Key
-                      </button>
-                    </td>
-                    <td class="p-3 font-semibold text-white whitespace-nowrap">
-                      {c.name}
-                    </td>
-                    <td class="p-3 font-mono text-[#3b82f6] whitespace-nowrap">
-                      {c.tenant_id}
-                    </td>
-                    <td class="p-3 font-mono text-slate-400 uppercase text-[11px] whitespace-nowrap">
-                      Production
-                    </td>
-                    <td class="p-3 font-mono text-slate-400 text-[11px] whitespace-nowrap">
-                      <span class="bg-[#090d16] border border-[#1e293b] px-2 py-0.5 rounded text-slate-300">
-                        {maskApiKey(c.api_key)}
-                      </span>
-                    </td>
-                    <td class="p-3 font-mono text-slate-400 text-[11px] whitespace-nowrap">
-                      {new Date(c.created_at).toLocaleDateString()}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+                    {copiedText === 'dsn' ? <Check class="w-3.5 h-3.5 text-emerald-400" /> : <Copy class="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Whitelisting Input */}
+              <div class="space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="flex font-mono text-[9px] font-bold uppercase text-slate-400 items-center gap-1">
+                    Allowed CORS Origins
+                  </span>
+                  <span class="text-[9px] font-mono text-slate-500">Comma-separated</span>
+                </div>
+                <input
+                  type="text"
+                  placeholder="e.g. https://domain.com, *.local.dev"
+                  defaultValue={selectedClient.allowedOrigins || ''}
+                  onBlur={(e: any) => handleUpdateOrigins(selectedClient, e.target.value)}
+                  class="w-full bg-[#090d16] border border-[#1e293b] rounded text-slate-200 font-mono text-[11px] p-2 focus:outline-none focus:border-[#adc6ff] transition-all"
+                />
+              </div>
+
+              {/* Tabbed Integration Guide */}
+              <div class="space-y-3">
+                <span class="flex font-mono text-[9px] font-bold uppercase text-slate-400 items-center gap-1">
+                  <HelpCircle class="w-3.5 h-3.5" /> Integration Guides
+                </span>
+                
+                {/* Tabs Header */}
+                <div class="flex border-b border-[#1e293b] text-[10px] font-mono">
+                  {(['vanilla', 'react', 'angular', 'vue'] as SDKTab[]).map((tab) => (
+                    <button
+                      key={tab}
+                      onClick={() => setSdkTab(tab)}
+                      class={`px-2.5 py-1.5 border-b-2 uppercase ${
+                        sdkTab === tab
+                          ? 'border-[#adc6ff] text-[#adc6ff] font-bold'
+                          : 'border-transparent text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {tab}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Code Window */}
+                <div class="relative bg-[#090d16] border border-[#1e293b] rounded p-3">
+                  <pre class="text-[9px] font-mono text-slate-300 overflow-x-auto whitespace-pre leading-relaxed select-all">
+                    {getIntegrationCode(selectedClient)}
+                  </pre>
+                  <button
+                    onClick={() => handleCopy(getIntegrationCode(selectedClient), 'code')}
+                    class="absolute top-2 right-2 bg-[#1d2027] border border-[#1e293b] hover:bg-[#32353c] text-slate-400 hover:text-white p-1.5 rounded"
+                    title="Copy Code"
+                  >
+                    {copiedText === 'code' ? <Check class="w-3 h-3 text-emerald-400" /> : <Copy class="w-3 h-3" />}
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div class="bg-[#1d2027] border border-[#1e293b] rounded p-6 text-center text-slate-500 font-mono text-xs shadow-xl">
+              Select a client to view settings & guides.
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Modal: Register New Client */}
       <Modal
         isOpen={isRegisterClientOpen}
-        title="Register New ERP Client Instance"
+        title="Register New Client Project"
         onClose={() => setIsRegisterClientOpen(false)}
       >
-        <form
-          onSubmit={handleRegisterClient}
-          class="space-y-4 text-xs font-sans"
-        >
+        <form onSubmit={handleRegisterClient} class="space-y-4 text-xs font-sans">
           <div>
             <label class="block font-mono text-[11px] uppercase text-slate-300 mb-1">
-              Company / Organization Name
+              Company / Project Name
             </label>
             <input
               type="text"
               required
               value={clientName}
               onInput={(e: any) => setClientName(e.target.value)}
-              placeholder="e.g. QBH Arabia Trading LLC"
+              placeholder="e.g. Acme Corporation"
               class="w-full bg-[#090d16] border border-[#334155] text-white p-2.5 rounded focus:outline-none focus:border-[#3b82f6] font-mono"
             />
           </div>
 
           <div>
             <label class="block font-mono text-[11px] uppercase text-slate-300 mb-1">
-              Unique Client Tenant ID Slug
+              Unique Project ID Slug (tenant_id)
             </label>
             <input
               type="text"
@@ -205,21 +410,19 @@ export function ClientManagement() {
 
           <div>
             <label class="block font-mono text-[11px] uppercase text-slate-300 mb-1">
-              Target Environment
+              CORS Allowed Origins
             </label>
-            <select
-              value={clientEnv}
-              onChange={(e: any) => setClientEnv(e.target.value)}
+            <input
+              type="text"
+              value={allowedOriginsInput}
+              onInput={(e: any) => setAllowedOriginsInput(e.target.value)}
+              placeholder="e.g. https://my-app.com, http://localhost:*"
               class="w-full bg-[#090d16] border border-[#334155] text-white p-2.5 rounded focus:outline-none focus:border-[#3b82f6] font-mono"
-            >
-              <option value="Production">Production</option>
-              <option value="Staging">Staging</option>
-            </select>
+            />
           </div>
 
-          <div class="bg-[#090d16] border border-[#1e293b] p-3 rounded text-[11px] font-mono text-slate-400">
-            Generating a client registration will issue a unique secret API Key
-            (`qbh_live_...`) required for IndexDB diagnostic stream syncing.
+          <div class="bg-[#090d16] border border-[#1e293b] p-3 rounded text-[10px] font-mono text-slate-500 leading-normal">
+            Registering a client issues a unique `flux_live_...` API credential key required by the SDK client timeline sync engines.
           </div>
 
           <div class="flex justify-end gap-2 pt-2">
@@ -240,5 +443,5 @@ export function ClientManagement() {
         </form>
       </Modal>
     </AppShell>
-  );
+  )
 }

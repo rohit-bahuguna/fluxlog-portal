@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { useAuth } from '../hooks/useAuth'
 import { LoadingState } from './States'
 import { ShieldAlert } from 'lucide-preact'
+import { Link } from 'wouter'
 
 interface ProtectedRouteProps {
   children: ComponentChildren
@@ -29,12 +30,12 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
           <p class="text-xs text-slate-400 mb-6">
             Your role (<strong class="text-white font-mono">{user.role}</strong>) does not have sufficient permission to access this resource.
           </p>
-          <a
+          <Link
             href="/"
             class="inline-block bg-[#3b82f6] hover:bg-blue-600 text-white text-xs font-semibold px-4 py-2 rounded transition-colors"
           >
             Return to System Overview
-          </a>
+          </Link>
         </div>
       </div>
     )

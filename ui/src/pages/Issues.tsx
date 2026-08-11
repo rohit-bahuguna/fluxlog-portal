@@ -16,6 +16,7 @@ import {
   Cpu,
 } from 'lucide-preact'
 import { useAuth } from '../hooks/useAuth'
+import { Link } from 'wouter'
 
 export function Issues() {
   const { hasPermission } = useAuth()
@@ -308,14 +309,14 @@ export function Issues() {
                           </button>
 
                           {item.session_id && (
-                            <a
+                            <Link
                               href={`/session-replay?sessionId=${item.session_id}`}
                               class="bg-[#3b82f6] hover:bg-blue-600 text-white px-2 py-1 rounded text-[11px] font-mono font-semibold inline-flex items-center gap-1 transition-colors shadow"
                               title="Launch Session Replay"
                             >
                               <Play class="w-3 h-3 fill-current" />
                               Replay
-                            </a>
+                            </Link>
                           )}
 
                           {hasPermission('delete_ticket') && (
@@ -472,12 +473,12 @@ export function Issues() {
 
             <div class="pt-4 flex justify-end gap-2 border-t border-[#1e293b]">
               {selectedIssue.session_id && (
-                <a
+                <Link
                   href={`/session-replay?sessionId=${selectedIssue.session_id}`}
                   class="bg-[#3b82f6] hover:bg-blue-600 text-white px-3 py-1.5 rounded text-xs font-mono font-semibold transition-colors inline-flex items-center gap-1.5 shadow"
                 >
                   <Play class="w-3.5 h-3.5 fill-current" /> Launch Session Replay
-                </a>
+                </Link>
               )}
             </div>
           </div>

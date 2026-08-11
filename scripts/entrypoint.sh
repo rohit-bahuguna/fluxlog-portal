@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# QBH Monitoring Portal container bootstrap
+# Monitoring Portal container bootstrap
 #
 # Databases are installed & provisioned on the HOST by scripts/start.sh.
 # This script only waits for them to be reachable (the container often starts

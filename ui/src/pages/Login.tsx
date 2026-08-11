@@ -33,7 +33,7 @@ export function Login() {
             <div class="w-8 h-8 rounded bg-[#3b82f6] flex items-center justify-center text-white mb-1">
               <Terminal class="w-4 h-4" />
             </div>
-            <h1 class="text-lg font-bold font-mono text-white tracking-tight">QBH Monitoring</h1>
+            <h1 class="text-lg font-bold font-mono text-white tracking-tight">Monitoring</h1>
             <p class="text-[11px] text-slate-400">Internal Observability & Diagnostics Portal</p>
           </div>
 
@@ -57,7 +57,7 @@ export function Login() {
                   required
                   value={email}
                   onInput={(e: any) => setEmail(e.target.value)}
-                  placeholder="admin@qbhsoft.com"
+                  placeholder="admin@rohit.com"
                   class="w-full bg-[#090d16] border border-[#1e293b] rounded text-slate-200 font-mono text-xs py-2 pl-8 pr-3 focus:outline-none focus:border-[#3b82f6] transition-colors"
                 />
               </div>

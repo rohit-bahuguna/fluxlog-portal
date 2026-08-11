@@ -2,6 +2,7 @@ import { useState, useEffect } from 'preact/hooks'
 import { apiRequest } from '../api/client'
 import { formatIST } from '../utils/date'
 import { AlertTriangle, X, Play, Calendar, Globe, Cpu } from 'lucide-preact'
+import { Link } from 'wouter'
 
 interface ErrorOccurrencesModalProps {
   isOpen: boolean
@@ -220,13 +221,13 @@ export function ErrorOccurrencesModal({
                                 )}
                               </td>
                               <td class="p-2.5 text-center whitespace-nowrap">
-                                <a
+                                <Link
                                   href={`/session-replay?sessionId=${occ.session_id}`}
                                   class="bg-[#3b82f6] hover:bg-blue-600 text-white px-2 py-1 rounded text-[10px] inline-flex items-center gap-1 font-semibold transition-colors shadow"
                                 >
                                   <Play class="w-3 h-3 fill-current" />
                                   Replay
-                                </a>
+                                </Link>
                               </td>
                             </tr>
                           ))

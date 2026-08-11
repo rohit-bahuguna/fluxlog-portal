@@ -1,6 +1,8 @@
 import mysql from 'mysql2/promise'
+import { drizzle } from 'drizzle-orm/mysql2'
+import * as schema from './schema'
 
-const dbName = process.env.MYSQL_DATABASE || 'qbh_monitoring'
+const dbName = process.env.MYSQL_DATABASE || 'monitoring_portal'
 const dbConfig = {
   host: process.env.MYSQL_HOST || 'localhost',
   port: Number(process.env.MYSQL_PORT) || 3306,
@@ -25,5 +27,8 @@ const pool = mysql.createPool({
   waitForConnections: true,
   connectionLimit: 10,
 })
+
+// Initialize Drizzle ORM
+export const db = drizzle(pool, { schema, mode: 'default' })
 
 export default pool

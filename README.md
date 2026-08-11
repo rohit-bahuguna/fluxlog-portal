@@ -1,6 +1,6 @@
-# qbh-monitoring-portal
+# monitoring-portal-portal
 
-Observability & diagnostics portal for QBH ERP web clients. Collects Angular
+Observability & diagnostics portal for web clients. Collects Angular
 telemetry (crashes, UI freezes, memory leaks, network failures), business
 action logs, and drives an automated issue-ticket workflow.
 
@@ -19,7 +19,7 @@ bun run dev            # API on http://localhost:4000 (auto-runs DB migrations)
 bun run ui:dev         # Vite dev server for the SPA
 ```
 
-Default seed admin: `admin@qbhsoft.com` / `admin123`
+Default seed admin: `[EMAIL_ADDRESS]` / `admin123`
 
 ## Run with Docker — one-command setup (`scripts/start.sh`)
 
@@ -32,7 +32,7 @@ everything:
    - **ClickHouse:** native `apt` install on **Linux only**; on Windows it runs
      as the official `clickhouse/clickhouse-server` Docker container (no
      native Windows build exists)
-   Existing installs are never touched.
+     Existing installs are never touched.
 3. Creates the database + user + password from `.env` (idempotent)
 4. Builds & starts the Docker stack — the container connects to those
    databases with the same `.env` credentials (`host.docker.internal`)

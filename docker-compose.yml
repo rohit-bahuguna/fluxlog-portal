@@ -1,5 +1,5 @@
 services:
-  # ── QBH Monitoring Portal (API + UI) ──────────────────────────────────────
+  # ── Monitoring Portal (API + UI) ──────────────────────────────────────
   #
   # Run `bash scripts/start.sh` on the HOST first: it installs MySQL &
   # ClickHouse on your machine (Windows/Linux/WSL) and creates the databases +

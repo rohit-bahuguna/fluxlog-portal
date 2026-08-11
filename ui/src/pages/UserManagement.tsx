@@ -344,75 +344,80 @@ export function UserManagement() {
       </div>
 
       {/* Modal: Invite User */}
-      <Modal isOpen={isInviteModalOpen} title="Invite Portal Access User" onClose={() => setIsInviteModalOpen(false)}>
+      <Modal isOpen={isInviteModalOpen} title="Invite Portal Access User" onClose={() => setIsInviteModalOpen(false)} maxWidth="max-w-3xl">
         <form onSubmit={handleInviteUser} class="space-y-4 text-xs font-sans">
-          <div>
-            <label class="block font-mono text-[11px] uppercase text-slate-300 mb-1">User Email Address</label>
-            <input
-              type="email"
-              required
-              value={inviteEmail}
-              onInput={(e: any) => setInviteEmail(e.target.value)}
-              placeholder="e.g. dev@company.com"
-              class="w-full bg-[#090d16] border border-[#334155] text-white p-2.5 rounded focus:outline-none focus:border-[#3b82f6] font-mono"
-            />
-          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Left Column: Core Access Configuration */}
+            <div class="space-y-4">
+              <div>
+                <label class="block font-mono text-[11px] uppercase text-slate-300 mb-1">User Email Address</label>
+                <input
+                  type="email"
+                  required
+                  value={inviteEmail}
+                  onInput={(e: any) => setInviteEmail(e.target.value)}
+                  placeholder="e.g. dev@company.com"
+                  class="w-full bg-[#090d16] border border-[#334155] text-white p-2.5 rounded focus:outline-none focus:border-[#3b82f6] font-mono"
+                />
+              </div>
 
-          <div>
-            <label class="block font-mono text-[11px] uppercase text-slate-300 mb-1">RBAC Role Access</label>
-            <select
-              value={inviteRole}
-              onChange={(e: any) => handleRoleChangeInvite(e.target.value)}
-              class="w-full bg-[#090d16] border border-[#334155] text-white p-2.5 rounded focus:outline-none focus:border-[#3b82f6] font-mono"
-            >
-              <option value="DEVELOPER">DEVELOPER (Custom Page Action Permissions)</option>
-              <option value="TESTER">TESTER (Read-only / Custom Action Permissions)</option>
-              <option value="ADMIN">ADMIN (Full Admin Access & Security)</option>
-            </select>
-          </div>
+              <div>
+                <label class="block font-mono text-[11px] uppercase text-slate-300 mb-1">RBAC Role Access</label>
+                <select
+                  value={inviteRole}
+                  onChange={(e: any) => handleRoleChangeInvite(e.target.value)}
+                  class="w-full bg-[#090d16] border border-[#334155] text-white p-2.5 rounded focus:outline-none focus:border-[#3b82f6] font-mono"
+                >
+                  <option value="DEVELOPER">DEVELOPER (Custom Page Action Permissions)</option>
+                  <option value="TESTER">TESTER (Read-only / Custom Action Permissions)</option>
+                  <option value="ADMIN">ADMIN (Full Admin Access & Security)</option>
+                </select>
+              </div>
+            </div>
 
-          {/* Action Permissions Checklist */}
-          <div>
-            <label class="block font-mono text-[11px] uppercase text-[#adc6ff] mb-2 flex items-center gap-1 font-bold">
-              <ShieldCheck class="w-3.5 h-3.5 text-[#3b82f6]" /> Granular Page-Action Permissions
-            </label>
-            <div class="bg-[#090d16] border border-[#1e293b] p-3 rounded space-y-3">
-              {PERMISSIONS_CATALOG.map((cat) => (
-                <div key={cat.category} class="space-y-1.5">
-                  <div class="font-mono text-[11px] font-bold text-slate-300 border-b border-[#1e293b] pb-1">
-                    {cat.category}
+            {/* Right Column: Permissions Checklist */}
+            <div>
+              <label class="font-mono text-[11px] uppercase text-[#adc6ff] mb-2 flex items-center gap-1 font-bold">
+                <ShieldCheck class="w-3.5 h-3.5 text-[#3b82f6]" /> Granular Page-Action Permissions
+              </label>
+              <div class="bg-[#090d16] border border-[#1e293b] p-3 rounded space-y-3">
+                {PERMISSIONS_CATALOG.map((cat) => (
+                  <div key={cat.category} class="space-y-1.5">
+                    <div class="font-mono text-[11px] font-bold text-slate-300 border-b border-[#1e293b] pb-1">
+                      {cat.category}
+                    </div>
+                    <div class="space-y-1 pl-1">
+                      {cat.items.map((item) => {
+                        const isChecked = inviteRole === 'ADMIN' || invitePermissions.includes(item.key)
+                        return (
+                          <label
+                            key={item.key}
+                            onClick={() => toggleInvitePermission(item.key)}
+                            class={`flex items-start gap-2 text-[11px] font-mono p-1 rounded cursor-pointer transition-colors ${
+                              isChecked ? 'text-white' : 'text-slate-500 hover:text-slate-300'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              disabled={inviteRole === 'ADMIN'}
+                              class="mt-0.5 rounded border-[#334155] text-[#3b82f6] focus:ring-0 cursor-pointer"
+                            />
+                            <div>
+                              <span class="font-bold text-slate-200">{item.key}</span>
+                              <span class="text-slate-400 block text-[10px] font-sans">{item.label}</span>
+                            </div>
+                          </label>
+                        )
+                      })}
+                    </div>
                   </div>
-                  <div class="space-y-1 pl-1">
-                    {cat.items.map((item) => {
-                      const isChecked = inviteRole === 'ADMIN' || invitePermissions.includes(item.key)
-                      return (
-                        <label
-                          key={item.key}
-                          onClick={() => toggleInvitePermission(item.key)}
-                          class={`flex items-start gap-2 text-[11px] font-mono p-1 rounded cursor-pointer transition-colors ${
-                            isChecked ? 'text-white' : 'text-slate-500 hover:text-slate-300'
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            disabled={inviteRole === 'ADMIN'}
-                            class="mt-0.5 rounded border-[#334155] text-[#3b82f6] focus:ring-0 cursor-pointer"
-                          />
-                          <div>
-                            <span class="font-bold text-slate-200">{item.key}</span>
-                            <span class="text-slate-400 block text-[10px] font-sans">{item.label}</span>
-                          </div>
-                        </label>
-                      )
-                    })}
-                  </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           </div>
 
-          <div class="flex justify-end gap-2 pt-2">
+          <div class="flex justify-end gap-2 border-t border-[#1e293b] pt-4 mt-2">
             <button
               type="button"
               onClick={() => setIsInviteModalOpen(false)}
@@ -432,87 +437,92 @@ export function UserManagement() {
 
       {/* Modal: Edit User & Permissions */}
       {editingUser && (
-        <Modal isOpen={!!editingUser} title={`Edit User & Permissions (${editingUser.email})`} onClose={() => setEditingUser(null)}>
+        <Modal isOpen={!!editingUser} title={`Edit User & Permissions (${editingUser.email})`} onClose={() => setEditingUser(null)} maxWidth="max-w-3xl">
           <form onSubmit={handleEditUserSubmit} class="space-y-4 text-xs font-sans">
-            <div>
-              <label class="block font-mono text-[11px] uppercase text-slate-300 mb-1">Email Address</label>
-              <input
-                type="email"
-                required
-                value={editEmail}
-                onInput={(e: any) => setEditEmail(e.target.value)}
-                class="w-full bg-[#090d16] border border-[#334155] text-white p-2.5 rounded focus:outline-none focus:border-[#3b82f6] font-mono"
-              />
-            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {/* Left Column: Core Fields */}
+              <div class="space-y-4">
+                <div>
+                  <label class="block font-mono text-[11px] uppercase text-slate-300 mb-1">Email Address</label>
+                  <input
+                    type="email"
+                    required
+                    value={editEmail}
+                    onInput={(e: any) => setEditEmail(e.target.value)}
+                    class="w-full bg-[#090d16] border border-[#334155] text-white p-2.5 rounded focus:outline-none focus:border-[#3b82f6] font-mono"
+                  />
+                </div>
 
-            <div>
-              <label class="block font-mono text-[11px] uppercase text-slate-300 mb-1">Role Permission</label>
-              <select
-                value={editRole}
-                onChange={(e: any) => handleRoleChangeEdit(e.target.value)}
-                class="w-full bg-[#090d16] border border-[#334155] text-white p-2.5 rounded focus:outline-none focus:border-[#3b82f6] font-mono"
-              >
-                <option value="DEVELOPER">DEVELOPER</option>
-                <option value="TESTER">TESTER</option>
-                <option value="ADMIN">ADMIN</option>
-              </select>
-            </div>
+                <div>
+                  <label class="block font-mono text-[11px] uppercase text-slate-300 mb-1">Role Permission</label>
+                  <select
+                    value={editRole}
+                    onChange={(e: any) => handleRoleChangeEdit(e.target.value)}
+                    class="w-full bg-[#090d16] border border-[#334155] text-white p-2.5 rounded focus:outline-none focus:border-[#3b82f6] font-mono"
+                  >
+                    <option value="DEVELOPER">DEVELOPER</option>
+                    <option value="TESTER">TESTER</option>
+                    <option value="ADMIN">ADMIN</option>
+                  </select>
+                </div>
 
-            {/* Action Permissions Checklist */}
-            <div>
-              <label class="block font-mono text-[11px] uppercase text-[#adc6ff] mb-2 flex items-center gap-1 font-bold">
-                <ShieldCheck class="w-3.5 h-3.5 text-[#3b82f6]" /> Granular Page-Action Permissions
-              </label>
-              <div class="bg-[#090d16] border border-[#1e293b] p-3 rounded space-y-3">
-                {PERMISSIONS_CATALOG.map((cat) => (
-                  <div key={cat.category} class="space-y-1.5">
-                    <div class="font-mono text-[11px] font-bold text-slate-300 border-b border-[#1e293b] pb-1">
-                      {cat.category}
+                <div>
+                  <label class="font-mono text-[11px] uppercase text-slate-300 mb-1 flex items-center gap-1">
+                    <Lock class="w-3.5 h-3.5 text-[#3b82f6]" /> Reset Password (Optional)
+                  </label>
+                  <input
+                    type="password"
+                    value={editPassword}
+                    onInput={(e: any) => setEditPassword(e.target.value)}
+                    placeholder="Leave blank to keep existing password"
+                    class="w-full bg-[#090d16] border border-[#334155] text-white p-2.5 rounded focus:outline-none focus:border-[#3b82f6] font-mono"
+                  />
+                </div>
+              </div>
+
+              {/* Right Column: Permissions Checklist */}
+              <div>
+                <label class="font-mono text-[11px] uppercase text-[#adc6ff] mb-2 flex items-center gap-1 font-bold">
+                  <ShieldCheck class="w-3.5 h-3.5 text-[#3b82f6]" /> Granular Page-Action Permissions
+                </label>
+                <div class="bg-[#090d16] border border-[#1e293b] p-3 rounded space-y-3">
+                  {PERMISSIONS_CATALOG.map((cat) => (
+                    <div key={cat.category} class="space-y-1.5">
+                      <div class="font-mono text-[11px] font-bold text-slate-300 border-b border-[#1e293b] pb-1">
+                        {cat.category}
+                      </div>
+                      <div class="space-y-1 pl-1">
+                        {cat.items.map((item) => {
+                          const isChecked = editRole === 'ADMIN' || editPermissions.includes(item.key)
+                          return (
+                            <label
+                              key={item.key}
+                              onClick={() => toggleEditPermission(item.key)}
+                              class={`flex items-start gap-2 text-[11px] font-mono p-1 rounded cursor-pointer transition-colors ${
+                                isChecked ? 'text-white' : 'text-slate-500 hover:text-slate-300'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                disabled={editRole === 'ADMIN'}
+                                class="mt-0.5 rounded border-[#334155] text-[#3b82f6] focus:ring-0 cursor-pointer"
+                              />
+                              <div>
+                                <span class="font-bold text-slate-200">{item.key}</span>
+                                <span class="text-slate-400 block text-[10px] font-sans">{item.label}</span>
+                              </div>
+                            </label>
+                          )
+                        })}
+                      </div>
                     </div>
-                    <div class="space-y-1 pl-1">
-                      {cat.items.map((item) => {
-                        const isChecked = editRole === 'ADMIN' || editPermissions.includes(item.key)
-                        return (
-                          <label
-                            key={item.key}
-                            onClick={() => toggleEditPermission(item.key)}
-                            class={`flex items-start gap-2 text-[11px] font-mono p-1 rounded cursor-pointer transition-colors ${
-                              isChecked ? 'text-white' : 'text-slate-500 hover:text-slate-300'
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              disabled={editRole === 'ADMIN'}
-                              class="mt-0.5 rounded border-[#334155] text-[#3b82f6] focus:ring-0 cursor-pointer"
-                            />
-                            <div>
-                              <span class="font-bold text-slate-200">{item.key}</span>
-                              <span class="text-slate-400 block text-[10px] font-sans">{item.label}</span>
-                            </div>
-                          </label>
-                        )
-                      })}
-                    </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
             </div>
 
-            <div>
-              <label class="block font-mono text-[11px] uppercase text-slate-300 mb-1 flex items-center gap-1">
-                <Lock class="w-3 h-3 text-[#3b82f6]" /> Reset Password (Optional)
-              </label>
-              <input
-                type="password"
-                value={editPassword}
-                onInput={(e: any) => setEditPassword(e.target.value)}
-                placeholder="Leave blank to keep existing password"
-                class="w-full bg-[#090d16] border border-[#334155] text-white p-2.5 rounded focus:outline-none focus:border-[#3b82f6] font-mono"
-              />
-            </div>
-
-            <div class="flex justify-end gap-2 pt-2">
+            <div class="flex justify-end gap-2 border-t border-[#1e293b] pt-4 mt-2">
               <button
                 type="button"
                 onClick={() => setEditingUser(null)}

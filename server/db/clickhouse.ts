@@ -1,6 +1,6 @@
 import { createClient } from '@clickhouse/client'
 
-export const CLICKHOUSE_DATABASE = process.env.CLICKHOUSE_DATABASE || 'qbh_diagnostics'
+export const CLICKHOUSE_DATABASE = process.env.CLICKHOUSE_DATABASE || 'monitoring_diagnostics'
 
 const clickhouse = createClient({
   url: process.env.CLICKHOUSE_HOST || 'http://localhost:8123',

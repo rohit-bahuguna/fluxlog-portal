@@ -1,4 +1,4 @@
-import Router, { Route } from 'preact-router'
+import { Route, Switch } from 'wouter'
 import { Login } from './pages/Login'
 import { Overview } from './pages/Overview'
 import { DiagnosticLogs } from './pages/DiagnosticLogs'
@@ -13,64 +13,72 @@ import './styles/global.css'
 
 export function App() {
   return (
-    <Router>
+    <Switch>
       <Route path="/login" component={Login} />
       
-      <Route path="/" component={() => (
+      <Route path="/">
         <ProtectedRoute>
           <Overview />
         </ProtectedRoute>
-      )} />
+      </Route>
 
-      <Route path="/diagnostics" component={() => (
+      <Route path="/diagnostics">
         <ProtectedRoute>
           <DiagnosticLogs />
         </ProtectedRoute>
-      )} />
+      </Route>
 
-      <Route path="/crash-center" component={() => (
+      <Route path="/crash-center">
         <ProtectedRoute>
           <CrashCenter />
         </ProtectedRoute>
-      )} />
+      </Route>
 
-      <Route path="/issues" component={() => (
+      <Route path="/issues">
         <ProtectedRoute>
           <Issues />
         </ProtectedRoute>
-      )} />
+      </Route>
 
-      <Route path="/session-replay" component={() => (
+      <Route path="/session-replay">
         <ProtectedRoute allowedRoles={['ADMIN', 'DEVELOPER']}>
           <SessionReplay />
         </ProtectedRoute>
-      )} />
+      </Route>
 
-      <Route path="/session/:sessionId" component={({ matches }: any) => (
-        <ProtectedRoute allowedRoles={['ADMIN', 'DEVELOPER']}>
-          <SessionReplay sessionId={matches?.sessionId} />
-        </ProtectedRoute>
-      )} />
+      <Route path="/session/:sessionId">
+        {(params: any) => {
+          const sessionId = params ? params.sessionId : ''
+          return (
+            <ProtectedRoute allowedRoles={['ADMIN', 'DEVELOPER']}>
+              <SessionReplay sessionId={sessionId} />
+            </ProtectedRoute>
+          )
+        }}
+      </Route>
 
-      <Route path="/action-logs" component={() => (
+      <Route path="/action-logs">
         <ProtectedRoute>
           <ActionLogs />
         </ProtectedRoute>
-      )} />
+      </Route>
 
-      <Route path="/user-management" component={() => (
+      <Route path="/user-management">
         <ProtectedRoute allowedRoles={['ADMIN']}>
           <UserManagement />
         </ProtectedRoute>
-      )} />
+      </Route>
 
-      <Route path="/client-management" component={() => (
+      <Route path="/client-management">
         <ProtectedRoute allowedRoles={['ADMIN']}>
           <ClientManagement />
         </ProtectedRoute>
-      )} />
+      </Route>
 
-      <Route default component={Login} />
-    </Router>
+      {/* Default Catch-all */}
+      <Route>
+        <Login />
+      </Route>
+    </Switch>
   )
 }

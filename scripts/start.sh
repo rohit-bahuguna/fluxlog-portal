@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# QBH Monitoring Portal — one-file setup for Windows, Linux & Ubuntu.
+# Monitoring Portal — one-file setup for Windows, Linux & Ubuntu.
 #
 # Usage:
 #   bash scripts/start.sh          # set up databases + start the Docker stack
@@ -47,11 +47,11 @@ set -a
 . ./.env
 set +a
 
-MYSQL_DATABASE="${MYSQL_DATABASE:-qbh_monitoring}"
+MYSQL_DATABASE="${MYSQL_DATABASE:-monitoring_portal}"
 MYSQL_USER="${MYSQL_USER:-root}"
 MYSQL_PASSWORD="${MYSQL_PASSWORD:-root}"
 MYSQL_PASSWORD="${MYSQL_PASSWORD:-}"
-CLICKHOUSE_DATABASE="${CLICKHOUSE_DATABASE:-qbh_diagnostics}"
+CLICKHOUSE_DATABASE="${CLICKHOUSE_DATABASE:-monitoring_diagnostics}"
 CLICKHOUSE_USER="${CLICKHOUSE_USER:-default}"
 CLICKHOUSE_PASSWORD="${CLICKHOUSE_PASSWORD:-}"
 
@@ -203,14 +203,17 @@ clickhouse_install() {
       log "ClickHouse already running — skipping install"
       return 0
     fi
-    if docker inspect qbh-clickhouse >/dev/null 2>&1; then
+    if docker inspect monitoring-clickhouse >/dev/null 2>&1; then
       log "ClickHouse container exists but stopped — starting it"
-      docker start qbh-clickhouse
+      docker start monitoring-clickhouse
     else
       log "ClickHouse not found — starting official Docker container..."
-      docker run -d --name qbh-clickhouse --restart unless-stopped \
+      docker run -d --name monitoring-clickhouse --restart unless-stopped \
         -p 8123:8123 \
-        -v qbh_clickhouse_data:/var/lib/clickhouse \
+        -e CLICKHOUSE_DB="$CLICKHOUSE_DATABASE" \
+        -e CLICKHOUSE_USER="$CLICKHOUSE_USER" \
+        -e CLICKHOUSE_PASSWORD="$CLICKHOUSE_PASSWORD" \
+        -v clickhouse_data:/var/lib/clickhouse \
         clickhouse/clickhouse-server
     fi
   fi
@@ -220,7 +223,7 @@ clickhouse_install() {
 clickhouse_provision() {
   log "Creating database '$CLICKHOUSE_DATABASE' from .env..."
   if [ "$OS" = "windows" ]; then
-    docker exec qbh-clickhouse clickhouse-client --query "CREATE DATABASE IF NOT EXISTS \`$CLICKHOUSE_DATABASE\`"
+    docker exec monitoring-clickhouse clickhouse-client --query "CREATE DATABASE IF NOT EXISTS \`$CLICKHOUSE_DATABASE\`"
   else
     clickhouse-client --query "CREATE DATABASE IF NOT EXISTS \`$CLICKHOUSE_DATABASE\`"
   fi

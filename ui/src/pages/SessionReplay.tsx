@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'preact/hooks'
+import { Link } from 'wouter'
 import { AppShell } from '../components/AppShell'
 import { StatusBadge } from '../components/StatusBadge'
 import { CodeBlock } from '../components/CodeBlock'
@@ -124,12 +125,12 @@ export function SessionReplay({ sessionId: propSessionId }: SessionReplayProps) 
       <div class="bg-[#1d2027] border border-[#1e293b] rounded p-4 mb-6">
         <div class="flex items-center justify-between border-b border-[#1e293b] pb-3 mb-3">
           <div class="flex items-center gap-2">
-            <a
+            <Link
               href="/crash-center"
               class="text-slate-400 hover:text-white p-1 rounded hover:bg-[#1e293b]"
             >
               <ArrowLeft class="w-4 h-4" />
-            </a>
+            </Link>
             <span class="font-mono text-xs font-bold text-white uppercase">
               SESSION: {activeSessionId || 'NO SESSION SELECTED'}
             </span>

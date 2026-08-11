@@ -10,48 +10,45 @@ export interface User {
 
 export function useAuth() {
   const [user, setUser] = useState<User | null>(() => {
-    const saved = sessionStorage.getItem('portal_user')
+    const saved = localStorage.getItem('portal_user')
     return saved ? JSON.parse(saved) : null
   })
   const [loading, setLoading] = useState<boolean>(true)
 
   useEffect(() => {
-    const token = sessionStorage.getItem('portal_token')
-    if (!token) {
-      setUser(null)
-      setLoading(false)
-      return
-    }
-
+    // Check user auth status on app bootstrap
     apiRequest<User>('/auth/me')
       .then((data) => {
         setUser(data)
-        sessionStorage.setItem('portal_user', JSON.stringify(data))
+        localStorage.setItem('portal_user', JSON.stringify(data))
       })
       .catch(() => {
         setUser(null)
-        sessionStorage.removeItem('portal_token')
-        sessionStorage.removeItem('portal_user')
+        localStorage.removeItem('portal_user')
       })
       .finally(() => setLoading(false))
   }, [])
 
   const login = async (email: string, password: string) => {
-    const res = await apiRequest<{ token: string; user: User }>('/auth/login', {
+    const res = await apiRequest<{ user: User }>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     })
-    sessionStorage.setItem('portal_token', res.token)
-    sessionStorage.setItem('portal_user', JSON.stringify(res.user))
+    localStorage.setItem('portal_user', JSON.stringify(res.user))
     setUser(res.user)
     return res.user
   }
 
-  const logout = () => {
-    sessionStorage.removeItem('portal_token')
-    sessionStorage.removeItem('portal_user')
-    setUser(null)
-    window.location.href = '/login'
+  const logout = async () => {
+    try {
+      await apiRequest('/auth/logout', { method: 'POST' })
+    } catch {
+      // ignore logout errors
+    } finally {
+      localStorage.removeItem('portal_user')
+      setUser(null)
+      window.location.href = '/login'
+    }
   }
 
   const hasPermission = (permissionKey: string): boolean => {

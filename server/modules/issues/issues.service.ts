@@ -376,8 +376,12 @@ export class IssuesService {
           query: `
             SELECT count() as count 
             FROM diagnostic_events 
-            WHERE (error_message = '${errKey.replace(/'/g, "\\'")}' OR url = '${url.replace(/'/g, "\\'")}')
+            WHERE (error_message = {errKey: String} OR url = {url: String})
           `,
+          query_params: {
+            errKey,
+            url,
+          },
           format: 'JSONEachRow',
         })
         const rows = await occurrencesRes.json()
