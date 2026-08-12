@@ -8,6 +8,8 @@
     "start": "bun run server/index.ts",
     "ui:dev": "cd ui && bun dev",
     "ui:build": "cd ui && bun run build",
+    "build": "bun run ui:build",
+    "typecheck": "bunx tsc --noEmit -p tsconfig.json && cd ui && bunx tsc --noEmit -p tsconfig.app.json",
     "init": "./scripts/start.sh"
   },
   "devDependencies": {

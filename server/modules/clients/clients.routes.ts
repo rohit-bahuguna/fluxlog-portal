@@ -1,7 +1,13 @@
 import { Elysia, t } from 'elysia'
 import { ClientsService } from './clients.service'
 import { authMiddleware } from '../../middleware/auth.middleware'
-import { checkRole } from '../../middleware/rbac.middleware'
+import { checkRole, checkPermission } from '../../middleware/rbac.middleware'
+
+function maskApiKey(key: string): string {
+  if (!key) return 'flux_live_••••••••'
+  if (key.length <= 16) return `${key.slice(0, 10)}••••`
+  return `${key.slice(0, 14)}••••••••${key.slice(-4)}`
+}
 
 export const clientsRoutes = new Elysia({ prefix: '/api/v1/clients' })
   .use(authMiddleware)
@@ -13,21 +19,40 @@ export const clientsRoutes = new Elysia({ prefix: '/api/v1/clients' })
       return { status: 'error', message: 'Unauthorized' }
     }
     const clients = await ClientsService.listClients()
-    return { status: 'success', data: clients }
+    const hasViewPasswords = checkPermission(user, 'view_passwords')
+    const processedClients = clients.map((c: any) => {
+      const tenant_id = c.tenantId
+      const apiKey = hasViewPasswords ? c.apiKey : maskApiKey(c.apiKey)
+      return {
+        ...c,
+        tenant_id,
+        apiKey,
+      }
+    })
+    return { status: 'success', data: processedClients }
   })
 
   // Register a new client
   .post(
     '/',
     async ({ user, body, set }: any) => {
-      if (!checkRole(user, ['ADMIN'])) {
+      if (!checkPermission(user, 'manage_clients')) {
         set.status = 403
-        return { status: 'error', message: 'Forbidden: Admin access required' }
+        return { status: 'error', message: 'Forbidden: Missing manage_clients permission' }
       }
       const { name, tenantId, allowedOrigins } = body
       try {
         const client = await ClientsService.registerClient(name, tenantId, allowedOrigins)
-        return { status: 'success', data: client }
+        const hasViewPasswords = checkPermission(user, 'view_passwords')
+        const apiKey = hasViewPasswords ? client.apiKey : maskApiKey(client.apiKey)
+        return {
+          status: 'success',
+          data: {
+            ...client,
+            tenant_id: client.tenantId,
+            apiKey,
+          }
+        }
       } catch (err: any) {
         set.status = 400
         return { status: 'error', message: err.message }
@@ -46,9 +71,9 @@ export const clientsRoutes = new Elysia({ prefix: '/api/v1/clients' })
   .put(
     '/:id',
     async ({ user, params, body, set }: any) => {
-      if (!checkRole(user, ['ADMIN'])) {
+      if (!checkPermission(user, 'manage_clients')) {
         set.status = 403
-        return { status: 'error', message: 'Forbidden: Admin access required' }
+        return { status: 'error', message: 'Forbidden: Missing manage_clients permission' }
       }
       const id = Number(params.id)
       const { isActive, allowedOrigins } = body

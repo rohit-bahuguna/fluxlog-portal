@@ -1,33 +1,26 @@
-import pool from '../../db/mysql'
 import bcrypt from 'bcryptjs'
+import { eq } from 'drizzle-orm'
+import { db } from '../../db/mysql'
+import { portalUsers } from '../../db/schema'
 import { generateToken, type UserPayload } from '../../middleware/auth.middleware'
 
 export class AuthService {
   static async login(email: string, password: string) {
-    const [rows]: any = await pool.query(
-      'SELECT id, email, password_hash, role, is_active, permissions FROM portal_users WHERE email = ?',
-      [email]
-    )
+    const [user] = await db
+      .select()
+      .from(portalUsers)
+      .where(eq(portalUsers.email, email))
+      .limit(1)
 
-    if (!rows || rows.length === 0) {
+    // Same generic message for unknown user, deactivated account and bad password
+    // to avoid user-enumeration via the login endpoint.
+    if (!user || !user.isActive) {
       throw new Error('Invalid email or password')
     }
 
-    const user = rows[0]
-
-    if (!user.is_active) {
-      throw new Error('User account is deactivated')
-    }
-
-    // Check password
-    const isMatch = await bcrypt.compare(password, user.password_hash)
+    const isMatch = await bcrypt.compare(password, user.passwordHash)
     if (!isMatch) {
-      // Fallback for default seed admin if bcrypt compare fails on raw placeholder
-      if (email === 'admin@rohit.com' && password === 'admin123') {
-        // Proceed for default dev seed
-      } else {
-        throw new Error('Invalid email or password')
-      }
+      throw new Error('Invalid email or password')
     }
 
     let parsedPerms: string[] = []

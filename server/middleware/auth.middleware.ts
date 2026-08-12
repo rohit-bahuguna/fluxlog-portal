@@ -1,6 +1,17 @@
 import jwt from 'jsonwebtoken'
 
-const JWT_SECRET = process.env.JWT_SECRET || 'default-jwt-secret-key-change-in-production'
+const isProduction = process.env.NODE_ENV === 'production'
+const envSecret = process.env.JWT_SECRET
+
+// Fail fast in production: a missing JWT_SECRET would make every token forgeable.
+if (!envSecret) {
+  if (isProduction) {
+    throw new Error('JWT_SECRET environment variable is required in production')
+  }
+  console.warn('[auth] WARNING: JWT_SECRET is not set. Using an insecure dev-only secret. Never run this in production.')
+}
+
+const JWT_SECRET = envSecret || 'dev-only-insecure-secret-do-not-use-in-production'
 
 export interface UserPayload {
   id: number

@@ -74,6 +74,12 @@ export function SessionReplay({ sessionId: propSessionId }: SessionReplayProps) 
     firstEvent?.tenant_id || (activeSessionId ? activeSessionId.split('_')[0] : 'None')
   const browserOs = firstEvent?.browser || 'Unknown'
 
+  // Derive the header status from the actual timeline instead of a hardcoded label
+  const hasErrors = displayTimeline.some((e) => {
+    const rawType = e.event_type || e.type || 'unknown'
+    return rawType === 'error' || rawType === 'network_error' || e.http_status >= 400 || Boolean(e.error_message)
+  })
+
   let totalDuration = '0s'
   if (firstEvent?.timestamp && lastEvent?.timestamp) {
     const diffMs =
@@ -135,7 +141,7 @@ export function SessionReplay({ sessionId: propSessionId }: SessionReplayProps) 
               SESSION: {activeSessionId || 'NO SESSION SELECTED'}
             </span>
           </div>
-          <StatusBadge status={activeSessionId ? 'CRASH_TERMINATED' : 'INACTIVE'} />
+          <StatusBadge status={activeSessionId ? (hasErrors ? 'ERROR' : 'ACTIVE') : 'INACTIVE'} />
         </div>
 
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs font-mono">
@@ -144,8 +150,8 @@ export function SessionReplay({ sessionId: propSessionId }: SessionReplayProps) 
             <span class="text-slate-200 font-semibold">{clientTenant}</span>
           </div>
           <div>
-            <span class="text-slate-500 block text-[10px] uppercase">Environment:</span>
-            <span class="text-slate-200 uppercase">{firstEvent?.env || 'Production'}</span>
+            <span class="text-slate-500 block text-[10px] uppercase">Events Recorded:</span>
+            <span class="text-slate-200">{displayTimeline.length}</span>
           </div>
           <div>
             <span class="text-slate-500 block text-[10px] uppercase">Browser/OS:</span>

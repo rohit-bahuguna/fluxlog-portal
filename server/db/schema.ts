@@ -21,6 +21,7 @@ export const portalUsers = mysqlTable('portal_users', {
   createdBy: int('created_by'),
   createdAt: timestamp('created_at').defaultNow(),
   isActive: tinyint('is_active').default(1),
+  permissions: text('permissions'),
 })
 
 // 3. issue_tickets

@@ -1,6 +1,7 @@
 import { Elysia } from 'elysia'
 import { AuthService } from './auth.service'
 import { authMiddleware } from '../../middleware/auth.middleware'
+import { loginRateLimiter, isJsonContentType } from '../../middleware/rate-limit'
 
 export const authRoutes = new Elysia({ prefix: '/api/v1/auth' })
   .use(authMiddleware)
@@ -8,33 +9,52 @@ export const authRoutes = new Elysia({ prefix: '/api/v1/auth' })
   // Login route — Sets secure HttpOnly Cookie
   .post(
     '/login',
-    async ({ body, set }: any) => {
-      try {
-        const { email, password } = body || {}
-        if (!email || !password) {
-          set.status = 400
-          return { status: 'error', message: 'Email and password are required' }
-        }
-        const result = await AuthService.login(email, password)
-        
-        // Set secure HttpOnly Cookie
-        set.cookie = {
-          portal_token: {
-            value: result.token,
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            path: '/',
-            maxAge: 86400, // 24 hours
-            sameSite: 'lax',
-          }
-        }
-
-        set.status = 200
-        return { status: 'success', data: { user: result.user } }
-      } catch (err: any) {
-        set.status = 401
-        return { status: 'error', message: err.message || 'Authentication failed' }
+    async ({ body, request, set }: any) => {
+      if (!loginRateLimiter(request)) {
+        set.status = 429
+        return { status: 'error', message: 'Too many login attempts. Please try again later.' }
       }
+
+      if (!isJsonContentType(request)) {
+        set.status = 415
+        return { status: 'error', message: 'Content-Type must be application/json' }
+      }
+
+      const { email, password } = body || {}
+      if (!email || !password) {
+        set.status = 400
+        return { status: 'error', message: 'Email and password are required' }
+      }
+
+      let result
+      try {
+        result = await AuthService.login(email, password)
+      } catch (err: any) {
+        // Bad credentials, deactivated account or unknown user — all map to 401
+        // (no user-enumeration, distinct from a crashed endpoint).
+        if ((err?.message || '').includes('Invalid email or password')) {
+          set.status = 401
+          return { status: 'error', message: 'Invalid email or password' }
+        }
+        console.error('Login error:', err?.message || err)
+        set.status = 500
+        return { status: 'error', message: 'Internal Server Error' }
+      }
+      
+      // Set secure HttpOnly Cookie
+      set.cookie = {
+        portal_token: {
+          value: result.token,
+          httpOnly: true,
+          secure: process.env.NODE_ENV === 'production',
+          path: '/',
+          maxAge: 86400, // 24 hours
+          sameSite: 'lax',
+        }
+      }
+
+      set.status = 200
+      return { status: 'success', data: { user: result.user } }
     }
   )
 

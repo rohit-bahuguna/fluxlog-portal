@@ -4,11 +4,14 @@ import { SearchInput } from '../components/SearchInput'
 import { Modal } from '../components/Modal'
 import { LoadingState } from '../components/States'
 import { apiRequest } from '../api/client'
-import { Server, Key, X, Copy, Check, Globe, HelpCircle } from 'lucide-preact'
+import { Server, Key, X, Copy, Check, Globe, HelpCircle, Eye, EyeOff, AlertTriangle } from 'lucide-preact'
+import { useToast } from '../hooks/useToast'
+import { invalidateClients } from '../api/clients'
 
 type SDKTab = 'vanilla' | 'react' | 'angular' | 'vue'
 
 export function ClientManagement() {
+  const { showToast } = useToast()
   const [clients, setClients] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -23,9 +26,19 @@ export function ClientManagement() {
   const [selectedClient, setSelectedClient] = useState<any | null>(null)
   const [sdkTab, setSdkTab] = useState<SDKTab>('vanilla')
   const [copiedText, setCopiedText] = useState<string | null>(null)
+  const [showDsn, setShowDsn] = useState(false)
+  
+  useEffect(() => {
+    setShowDsn(false)
+  }, [selectedClient])
   
   // Notification State
   const [notification, setNotification] = useState<string | null>(null)
+  const [issuedSecret, setIssuedSecret] = useState<string | null>(null)
+
+  // The API returns a masked key for users without view_passwords.
+  // The DSN would be useless (and misleading) if we built it from a masked key.
+  const isKeyMasked = (c: any) => !c?.apiKey || String(c.apiKey).includes('•')
 
   const loadClients = () => {
     setLoading(true)
@@ -59,46 +72,59 @@ export function ClientManagement() {
           allowedOrigins: allowedOriginsInput 
         }),
       })
+      // The full key is returned exactly once, at creation time. Show it in a
+      // copyable banner so the DSN can be saved immediately.
+      const dsn = `${window.location.origin}/${res.tenantId}?key=${res.apiKey}`
+      setIssuedSecret(dsn)
       setNotification(
-        `Client Registered! Secret key: ${res.apiKey} (Copy this key now, it will be masked next time).`
+        `Client Registered! Copy the DSN below now — the secret key is masked on every later view.`
       )
       setIsRegisterClientOpen(false)
       setClientName('')
       setTenantId('')
       setAllowedOriginsInput('')
+      invalidateClients()
       loadClients()
+      showToast(`Client "${res.name}" registered successfully!`)
     } catch (err: any) {
-      alert(err.message || 'Failed to register client')
+      const msg = err.message || 'Failed to register client'
+      showToast(msg, 'error')
     }
   }
 
   const handleUpdateOrigins = async (c: any, newOrigins: string) => {
     try {
       await apiRequest(`/clients/${c.id}`, {
-        method: 'PUT',
+        method: 'PATCH',
         body: JSON.stringify({
           isActive: Boolean(c.isActive),
           allowedOrigins: newOrigins || null,
         }),
       })
+      invalidateClients()
       loadClients()
+      showToast('Client allowed origins updated successfully!')
     } catch (err: any) {
-      alert(err.message || 'Failed to update origins')
+      const msg = err.message || 'Failed to update origins'
+      showToast(msg, 'error')
     }
   }
 
   const handleToggleActive = async (c: any) => {
     try {
       await apiRequest(`/clients/${c.id}`, {
-        method: 'PUT',
+        method: 'PATCH',
         body: JSON.stringify({
           isActive: !c.isActive,
           allowedOrigins: c.allowedOrigins,
         }),
       })
+      invalidateClients()
       loadClients()
+      showToast(`Client status updated to ${!c.isActive ? 'Active' : 'Inactive'}`)
     } catch (err: any) {
-      alert(err.message || 'Failed to update status')
+      const msg = err.message || 'Failed to update status'
+      showToast(msg, 'error')
     }
   }
 
@@ -188,6 +214,34 @@ app.mount('#app')`
           <button type="button" onClick={() => setNotification(null)} class="hover:text-white ml-2">
             <X class="w-3.5 h-3.5" />
           </button>
+        </div>
+      )}
+
+      {issuedSecret && (
+        <div class="bg-[#1d2027] border border-[#3b82f6]/50 rounded p-3.5 mb-6">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-mono font-bold text-white uppercase tracking-wider">
+              One-Time Connection DSN — store it now
+            </span>
+            <button
+              type="button"
+              onClick={() => setIssuedSecret(null)}
+              class="text-slate-400 hover:text-white ml-2"
+            >
+              <X class="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div class="flex items-center gap-1 bg-[#090d16] border border-[#1e293b] rounded p-2 overflow-hidden">
+            <code class="text-[10px] font-mono text-[#adc6ff] flex-1 select-all break-all">{issuedSecret}</code>
+            <button
+              type="button"
+              onClick={() => handleCopy(issuedSecret, 'issued')}
+              class="text-slate-400 hover:text-white p-1 shrink-0"
+              title="Copy DSN"
+            >
+              {copiedText === 'issued' ? <Check class="w-3.5 h-3.5 text-emerald-400" /> : <Copy class="w-3.5 h-3.5" />}
+            </button>
+          </div>
         </div>
       )}
 
@@ -293,21 +347,40 @@ app.mount('#app')`
               {/* DSN Copy Area */}
               <div class="space-y-1.5">
                 <span class="block font-mono text-[9px] font-bold uppercase text-slate-400">Connection DSN String</span>
-                <div class="flex items-center gap-1 bg-[#090d16] border border-[#1e293b] rounded p-2 overflow-hidden">
-                  <input
-                    type="text"
-                    readOnly
-                    value={getDsn(selectedClient)}
-                    class="bg-transparent text-[10px] font-mono text-[#adc6ff] flex-1 outline-none"
-                  />
-                  <button
-                    onClick={() => handleCopy(getDsn(selectedClient), 'dsn')}
-                    class="text-slate-400 hover:text-white p-1"
-                    title="Copy DSN String"
-                  >
-                    {copiedText === 'dsn' ? <Check class="w-3.5 h-3.5 text-emerald-400" /> : <Copy class="w-3.5 h-3.5" />}
-                  </button>
-                </div>
+                {isKeyMasked(selectedClient) ? (
+                  <div class="bg-amber-950/40 border border-amber-800/50 rounded p-2.5 flex items-start gap-2">
+                    <AlertTriangle class="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                    <div class="text-[10px] font-mono text-amber-200/90 leading-relaxed">
+                      The full API key is only shown at creation time. Ask an admin with the
+                      <em>view_passwords</em> permission to reveal the DSN, or re-issue this client.
+                    </div>
+                  </div>
+                ) : (
+                  <div class="flex items-center gap-1 bg-[#090d16] border border-[#1e293b] rounded p-2 overflow-hidden">
+                    <input
+                      type={showDsn ? "text" : "password"}
+                      readOnly
+                      value={getDsn(selectedClient)}
+                      class="bg-transparent text-[10px] font-mono text-[#adc6ff] flex-1 outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowDsn(!showDsn)}
+                      class="text-slate-400 hover:text-white p-1"
+                      title={showDsn ? "Hide DSN String" : "Show DSN String"}
+                    >
+                      {showDsn ? <EyeOff class="w-3.5 h-3.5" /> : <Eye class="w-3.5 h-3.5" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(getDsn(selectedClient), 'dsn')}
+                      class="text-slate-400 hover:text-white p-1"
+                      title="Copy DSN String"
+                    >
+                      {copiedText === 'dsn' ? <Check class="w-3.5 h-3.5 text-emerald-400" /> : <Copy class="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Whitelisting Input */}

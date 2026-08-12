@@ -5,12 +5,28 @@ import { StatusBadge } from '../components/StatusBadge'
 import { Modal } from '../components/Modal'
 import { LoadingState } from '../components/States'
 import { apiRequest } from '../api/client'
-import { Users, UserPlus, X, Edit, Trash2, Lock, ShieldCheck } from 'lucide-preact'
+import { Users, UserPlus, X, Edit, Trash2, Lock, ShieldCheck, Eye, EyeOff } from 'lucide-preact'
+import { useAuth } from '../hooks/useAuth'
+import { useToast } from '../hooks/useToast'
 
 const PERMISSIONS_CATALOG = [
   {
+    category: '📊 Overview & Health (/)',
+    items: [
+      { key: 'view_overview', label: 'Access System Overview Page' },
+    ],
+  },
+  {
+    category: '📡 Diagnostics & Telemetry (/diagnostics, /crash-center)',
+    items: [
+      { key: 'view_diagnostics', label: 'Access Diagnostic Stream Page' },
+      { key: 'view_crash_center', label: 'Access Crash Center Page' },
+    ],
+  },
+  {
     category: '🎟️ Issues & Tickets (/issues)',
     items: [
+      { key: 'view_issues', label: 'Access Issues & Tickets Page' },
       { key: 'create_ticket', label: 'Create / Open Tickets (manual or from telemetry stream)' },
       { key: 'change_ticket_status', label: 'Change Ticket Status (OPEN, IN_PROGRESS, RESOLVED, CLOSED)' },
       { key: 'assign_ticket', label: 'Assign Developers to Tickets' },
@@ -18,15 +34,28 @@ const PERMISSIONS_CATALOG = [
     ],
   },
   {
+    category: '📹 Session Replay (/session-replay)',
+    items: [
+      { key: 'view_session_replay', label: 'Access Session Replay Page' },
+    ],
+  },
+  {
+    category: '📋 Action Logs (/action-logs)',
+    items: [
+      { key: 'view_action_logs', label: 'Access Action Logs Page' },
+    ],
+  },
+  {
     category: '🏢 Client Management (/client-management)',
     items: [
-      { key: 'manage_clients', label: 'Create & Manage Client Tenants and API Keys' },
+      { key: 'manage_clients', label: 'Access & Manage Client Tenants and API Keys' },
+      { key: 'view_passwords', label: 'View Client API Keys / Passwords' },
     ],
   },
   {
     category: '👥 User Management (/user-management)',
     items: [
-      { key: 'manage_users', label: 'Create, Edit & Delete Portal Users' },
+      { key: 'manage_users', label: 'Access & Manage Portal Users' },
     ],
   },
 ]
@@ -34,6 +63,8 @@ const PERMISSIONS_CATALOG = [
 const ALL_PERMISSIONS = PERMISSIONS_CATALOG.flatMap((cat) => cat.items.map((i) => i.key))
 
 export function UserManagement() {
+  const { hasPermission } = useAuth()
+  const { showToast } = useToast()
   const [users, setUsers] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -50,6 +81,12 @@ export function UserManagement() {
   const [inviteEmail, setInviteEmail] = useState('')
   const [inviteRole, setInviteRole] = useState<'ADMIN' | 'DEVELOPER' | 'TESTER'>('DEVELOPER')
   const [invitePermissions, setInvitePermissions] = useState<string[]>([
+    'view_overview',
+    'view_diagnostics',
+    'view_crash_center',
+    'view_issues',
+    'view_session_replay',
+    'view_action_logs',
     'create_ticket',
     'change_ticket_status',
     'assign_ticket',
@@ -60,6 +97,7 @@ export function UserManagement() {
   const [editRole, setEditRole] = useState<'ADMIN' | 'DEVELOPER' | 'TESTER'>('DEVELOPER')
   const [editPassword, setEditPassword] = useState('')
   const [editPermissions, setEditPermissions] = useState<string[]>([])
+  const [showEditPassword, setShowEditPassword] = useState(false)
 
   const [notification, setNotification] = useState<string | null>(null)
 
@@ -80,9 +118,25 @@ export function UserManagement() {
     if (role === 'ADMIN') {
       setInvitePermissions([...ALL_PERMISSIONS])
     } else if (role === 'TESTER') {
-      setInvitePermissions([])
+      setInvitePermissions([
+        'view_overview',
+        'view_diagnostics',
+        'view_crash_center',
+        'view_issues',
+        'view_action_logs',
+      ])
     } else {
-      setInvitePermissions(['create_ticket', 'change_ticket_status', 'assign_ticket'])
+      setInvitePermissions([
+        'view_overview',
+        'view_diagnostics',
+        'view_crash_center',
+        'view_issues',
+        'view_session_replay',
+        'view_action_logs',
+        'create_ticket',
+        'change_ticket_status',
+        'assign_ticket',
+      ])
     }
   }
 
@@ -94,14 +148,14 @@ export function UserManagement() {
   }
 
   const toggleInvitePermission = (key: string) => {
-    if (inviteRole === 'ADMIN') return
+    if (inviteRole === 'ADMIN' && key !== 'view_passwords') return
     setInvitePermissions((prev) =>
       prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
     )
   }
 
   const toggleEditPermission = (key: string) => {
-    if (editRole === 'ADMIN') return
+    if (editRole === 'ADMIN' && key !== 'view_passwords') return
     setEditPermissions((prev) =>
       prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
     )
@@ -112,24 +166,33 @@ export function UserManagement() {
     setEditEmail(userObj.email || '')
     setEditRole(userObj.role || 'DEVELOPER')
     setEditPassword('')
+    setShowEditPassword(false)
     const userPerms = Array.isArray(userObj.permissions) ? userObj.permissions : []
-    setEditPermissions(userObj.role === 'ADMIN' ? [...ALL_PERMISSIONS] : userPerms)
+    setEditPermissions(userObj.role === 'ADMIN'
+      ? [...ALL_PERMISSIONS.filter((p) => p !== 'view_passwords'), ...(userPerms.includes('view_passwords') ? ['view_passwords'] : [])]
+      : userPerms
+    )
   }
 
   const handleInviteUser = async (e: Event) => {
     e.preventDefault()
     try {
-      const permsToSubmit = inviteRole === 'ADMIN' ? ALL_PERMISSIONS : invitePermissions
+      const permsToSubmit = inviteRole === 'ADMIN'
+        ? ALL_PERMISSIONS.filter((p) => p === 'view_passwords' ? invitePermissions.includes('view_passwords') : true)
+        : invitePermissions
       const res = await apiRequest<any>('/users', {
         method: 'POST',
         body: JSON.stringify({ email: inviteEmail, role: inviteRole, permissions: permsToSubmit }),
       })
-      setNotification(`User invited successfully! Initial default password: ${res.defaultPassword}`)
+      const defaultPasswordText = hasPermission('view_passwords') ? res.defaultPassword : '•••••••• (Requires View Passwords permission)'
+      setNotification(`User invited successfully! Initial default password: ${defaultPasswordText}`)
       setIsInviteModalOpen(false)
       setInviteEmail('')
       loadUsers()
+      showToast('User invited successfully!')
     } catch (err: any) {
-      alert(err.message || 'Failed to invite user')
+      const msg = err.message || 'Failed to invite user'
+      showToast(msg, 'error')
     }
   }
 
@@ -137,7 +200,9 @@ export function UserManagement() {
     e.preventDefault()
     if (!editingUser) return
     try {
-      const permsToSubmit = editRole === 'ADMIN' ? ALL_PERMISSIONS : editPermissions
+      const permsToSubmit = editRole === 'ADMIN'
+        ? ALL_PERMISSIONS.filter((p) => p === 'view_passwords' ? editPermissions.includes('view_passwords') : true)
+        : editPermissions
       await apiRequest(`/users/${editingUser.id}`, {
         method: 'PATCH',
         body: JSON.stringify({
@@ -151,8 +216,10 @@ export function UserManagement() {
       setEditingUser(null)
       setEditPassword('')
       loadUsers()
+      showToast('User updated successfully!')
     } catch (err: any) {
-      alert(err.message || 'Failed to update user')
+      const msg = err.message || 'Failed to update user'
+      showToast(msg, 'error')
     }
   }
 
@@ -167,8 +234,10 @@ export function UserManagement() {
       })
       setNotification(`User ${userObj.email} deleted permanently.`)
       loadUsers()
+      showToast('User deleted permanently')
     } catch (err: any) {
-      alert(err.message || 'Failed to delete user')
+      const msg = err.message || 'Failed to delete user'
+      showToast(msg, 'error')
     }
   }
 
@@ -179,8 +248,10 @@ export function UserManagement() {
         body: JSON.stringify({ isActive: !currentActive }),
       })
       loadUsers()
+      showToast(`User status updated to ${!currentActive ? 'Active' : 'Inactive'}`)
     } catch (err: any) {
-      alert(err.message || 'Failed to update user status')
+      const msg = err.message || 'Failed to update user status'
+      showToast(msg, 'error')
     }
   }
 
@@ -344,11 +415,12 @@ export function UserManagement() {
       </div>
 
       {/* Modal: Invite User */}
-      <Modal isOpen={isInviteModalOpen} title="Invite Portal Access User" onClose={() => setIsInviteModalOpen(false)} maxWidth="max-w-3xl">
-        <form onSubmit={handleInviteUser} class="space-y-4 text-xs font-sans">
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Left Column: Core Access Configuration */}
-            <div class="space-y-4">
+      <Modal isOpen={isInviteModalOpen} title="Invite Portal Access User" onClose={() => setIsInviteModalOpen(false)} maxWidth="max-w-5xl">
+        <form onSubmit={handleInviteUser} class="flex flex-col flex-1 min-h-0 text-xs font-sans overflow-hidden">
+          {/* Scrollable Form Body */}
+          <div class="flex-1 overflow-y-auto pr-2 pb-4 space-y-6 min-h-0">
+            {/* Top Row: Core Access Configuration */}
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 bg-[#090d16]/30 p-4 rounded border border-[#1e293b]">
               <div>
                 <label class="block font-mono text-[11px] uppercase text-slate-300 mb-1">User Email Address</label>
                 <input
@@ -373,22 +445,36 @@ export function UserManagement() {
                   <option value="ADMIN">ADMIN (Full Admin Access & Security)</option>
                 </select>
               </div>
+
+              <div>
+                <label class="font-mono text-[11px] uppercase text-slate-300 mb-1 flex items-center gap-1">
+                  <Lock class="w-3.5 h-3.5 text-[#3b82f6]" /> Initial Default Password
+                </label>
+                <input
+                  type="text"
+                  disabled
+                  value="[Auto-Generated on Server]"
+                  class="w-full bg-[#090d16]/50 border border-[#1e293b] text-slate-500 p-2.5 rounded cursor-not-allowed font-mono"
+                />
+              </div>
             </div>
 
-            {/* Right Column: Permissions Checklist */}
-            <div>
-              <label class="font-mono text-[11px] uppercase text-[#adc6ff] mb-2 flex items-center gap-1 font-bold">
+            {/* Bottom Section: Permissions Grid */}
+            <div class="space-y-3">
+              <label class="font-mono text-[11px] uppercase text-[#adc6ff] flex items-center gap-1 font-bold">
                 <ShieldCheck class="w-3.5 h-3.5 text-[#3b82f6]" /> Granular Page-Action Permissions
               </label>
-              <div class="bg-[#090d16] border border-[#1e293b] p-3 rounded space-y-3">
+              <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {PERMISSIONS_CATALOG.map((cat) => (
-                  <div key={cat.category} class="space-y-1.5">
-                    <div class="font-mono text-[11px] font-bold text-slate-300 border-b border-[#1e293b] pb-1">
+                  <div key={cat.category} class="bg-[#090d16] border border-[#1e293b] p-3 rounded flex flex-col justify-start space-y-2">
+                    <div class="font-mono text-[11px] font-bold text-slate-300 border-b border-[#1e293b] pb-1.5 mb-1 flex items-center">
                       {cat.category}
                     </div>
-                    <div class="space-y-1 pl-1">
+                    <div class="space-y-1.5 flex-1">
                       {cat.items.map((item) => {
-                        const isChecked = inviteRole === 'ADMIN' || invitePermissions.includes(item.key)
+                        const isChecked = item.key === 'view_passwords'
+                          ? invitePermissions.includes('view_passwords')
+                          : (inviteRole === 'ADMIN' || invitePermissions.includes(item.key))
                         return (
                           <label
                             key={item.key}
@@ -400,12 +486,12 @@ export function UserManagement() {
                             <input
                               type="checkbox"
                               checked={isChecked}
-                              disabled={inviteRole === 'ADMIN'}
+                              disabled={item.key === 'view_passwords' ? false : (inviteRole === 'ADMIN')}
                               class="mt-0.5 rounded border-[#334155] text-[#3b82f6] focus:ring-0 cursor-pointer"
                             />
                             <div>
                               <span class="font-bold text-slate-200">{item.key}</span>
-                              <span class="text-slate-400 block text-[10px] font-sans">{item.label}</span>
+                              <span class="text-slate-400 block text-[10px] font-sans leading-tight">{item.label}</span>
                             </div>
                           </label>
                         )
@@ -417,7 +503,7 @@ export function UserManagement() {
             </div>
           </div>
 
-          <div class="flex justify-end gap-2 border-t border-[#1e293b] pt-4 mt-2">
+          <div class="flex justify-end gap-2 border-t border-[#1e293b] pt-4 shrink-0">
             <button
               type="button"
               onClick={() => setIsInviteModalOpen(false)}
@@ -437,11 +523,12 @@ export function UserManagement() {
 
       {/* Modal: Edit User & Permissions */}
       {editingUser && (
-        <Modal isOpen={!!editingUser} title={`Edit User & Permissions (${editingUser.email})`} onClose={() => setEditingUser(null)} maxWidth="max-w-3xl">
-          <form onSubmit={handleEditUserSubmit} class="space-y-4 text-xs font-sans">
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* Left Column: Core Fields */}
-              <div class="space-y-4">
+        <Modal isOpen={!!editingUser} title={`Edit User & Permissions (${editingUser.email})`} onClose={() => setEditingUser(null)} maxWidth="max-w-5xl">
+          <form onSubmit={handleEditUserSubmit} class="flex flex-col flex-1 min-h-0 text-xs font-sans overflow-hidden">
+            {/* Scrollable Form Body */}
+            <div class="flex-1 overflow-y-auto pr-2 pb-4 space-y-6 min-h-0">
+              {/* Top Row: Core Fields */}
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-4 bg-[#090d16]/30 p-4 rounded border border-[#1e293b]">
                 <div>
                   <label class="block font-mono text-[11px] uppercase text-slate-300 mb-1">Email Address</label>
                   <input
@@ -470,30 +557,44 @@ export function UserManagement() {
                   <label class="font-mono text-[11px] uppercase text-slate-300 mb-1 flex items-center gap-1">
                     <Lock class="w-3.5 h-3.5 text-[#3b82f6]" /> Reset Password (Optional)
                   </label>
-                  <input
-                    type="password"
-                    value={editPassword}
-                    onInput={(e: any) => setEditPassword(e.target.value)}
-                    placeholder="Leave blank to keep existing password"
-                    class="w-full bg-[#090d16] border border-[#334155] text-white p-2.5 rounded focus:outline-none focus:border-[#3b82f6] font-mono"
-                  />
+                  <div class="relative flex items-center">
+                    <input
+                      type={showEditPassword && hasPermission('view_passwords') ? "text" : "password"}
+                      value={editPassword}
+                      onInput={(e: any) => setEditPassword(e.target.value)}
+                      placeholder="Leave blank to keep existing password"
+                      class="w-full bg-[#090d16] border border-[#334155] text-white p-2.5 pr-10 rounded focus:outline-none focus:border-[#3b82f6] font-mono"
+                    />
+                    {hasPermission('view_passwords') && (
+                      <button
+                        type="button"
+                        onClick={() => setShowEditPassword(!showEditPassword)}
+                        class="absolute right-3 text-slate-400 hover:text-white"
+                        title={showEditPassword ? "Hide Password" : "Show Password"}
+                      >
+                        {showEditPassword ? <EyeOff class="w-4 h-4" /> : <Eye class="w-4 h-4" />}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
-              {/* Right Column: Permissions Checklist */}
-              <div>
-                <label class="font-mono text-[11px] uppercase text-[#adc6ff] mb-2 flex items-center gap-1 font-bold">
+              {/* Bottom Section: Permissions Grid */}
+              <div class="space-y-3">
+                <label class="font-mono text-[11px] uppercase text-[#adc6ff] flex items-center gap-1 font-bold">
                   <ShieldCheck class="w-3.5 h-3.5 text-[#3b82f6]" /> Granular Page-Action Permissions
                 </label>
-                <div class="bg-[#090d16] border border-[#1e293b] p-3 rounded space-y-3">
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {PERMISSIONS_CATALOG.map((cat) => (
-                    <div key={cat.category} class="space-y-1.5">
-                      <div class="font-mono text-[11px] font-bold text-slate-300 border-b border-[#1e293b] pb-1">
+                    <div key={cat.category} class="bg-[#090d16] border border-[#1e293b] p-3 rounded flex flex-col justify-start space-y-2">
+                      <div class="font-mono text-[11px] font-bold text-slate-300 border-b border-[#1e293b] pb-1.5 mb-1 flex items-center">
                         {cat.category}
                       </div>
-                      <div class="space-y-1 pl-1">
+                      <div class="space-y-1.5 flex-1">
                         {cat.items.map((item) => {
-                          const isChecked = editRole === 'ADMIN' || editPermissions.includes(item.key)
+                          const isChecked = item.key === 'view_passwords'
+                            ? editPermissions.includes('view_passwords')
+                            : (editRole === 'ADMIN' || editPermissions.includes(item.key))
                           return (
                             <label
                               key={item.key}
@@ -505,12 +606,12 @@ export function UserManagement() {
                               <input
                                 type="checkbox"
                                 checked={isChecked}
-                                disabled={editRole === 'ADMIN'}
+                                disabled={item.key === 'view_passwords' ? false : (editRole === 'ADMIN')}
                                 class="mt-0.5 rounded border-[#334155] text-[#3b82f6] focus:ring-0 cursor-pointer"
                               />
                               <div>
                                 <span class="font-bold text-slate-200">{item.key}</span>
-                                <span class="text-slate-400 block text-[10px] font-sans">{item.label}</span>
+                                <span class="text-slate-400 block text-[10px] font-sans leading-tight">{item.label}</span>
                               </div>
                             </label>
                           )
@@ -522,7 +623,8 @@ export function UserManagement() {
               </div>
             </div>
 
-            <div class="flex justify-end gap-2 border-t border-[#1e293b] pt-4 mt-2">
+            {/* Sticky Footer */}
+            <div class="flex justify-end gap-2 border-t border-[#1e293b] pt-4 shrink-0">
               <button
                 type="button"
                 onClick={() => setEditingUser(null)}

@@ -1,13 +1,14 @@
 import { useState } from 'preact/hooks'
 import { useAuth } from '../hooks/useAuth'
 import { Terminal, Lock, Mail, Loader2, AlertCircle } from 'lucide-preact'
-
+import { useToast } from '../hooks/useToast'
 export function Login() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const { login } = useAuth()
+  const { showToast, showToastOnReload } = useToast()
 
   const handleSubmit = async (e: Event) => {
     e.preventDefault()
@@ -16,9 +17,12 @@ export function Login() {
 
     try {
       await login(email, password)
+      showToastOnReload('Successfully signed in!')
       window.location.href = '/'
     } catch (err: any) {
-      setError(err.message || 'Authentication failed. Please check credentials.')
+      const errMsg = err.message || 'Authentication failed. Please check credentials.'
+      setError(errMsg)
+      showToast(errMsg, 'error')
     } finally {
       setLoading(false)
     }
@@ -57,7 +61,7 @@ export function Login() {
                   required
                   value={email}
                   onInput={(e: any) => setEmail(e.target.value)}
-                  placeholder="admin@rohit.com"
+                  placeholder="you@company.com"
                   class="w-full bg-[#090d16] border border-[#1e293b] rounded text-slate-200 font-mono text-xs py-2 pl-8 pr-3 focus:outline-none focus:border-[#3b82f6] transition-colors"
                 />
               </div>

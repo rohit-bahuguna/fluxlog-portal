@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS diagnostic_events
 )
 ENGINE = MergeTree()
 PARTITION BY toYYYYMM(timestamp)
-ORDER BY (tenant_id, timestamp, event_type);
+ORDER BY (tenant_id, timestamp, event_type)
+TTL timestamp + INTERVAL 90 DAY;
 
 CREATE TABLE IF NOT EXISTS action_logs
 (
@@ -40,4 +41,5 @@ CREATE TABLE IF NOT EXISTS action_logs
 )
 ENGINE = MergeTree()
 PARTITION BY toYYYYMM(timestamp)
-ORDER BY (tenant_id, timestamp, action);
+ORDER BY (tenant_id, timestamp, action)
+TTL timestamp + INTERVAL 90 DAY;

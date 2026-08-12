@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { useState, useEffect } from 'preact/hooks'
 import { useAuth } from '../hooks/useAuth'
 import { useGlobalFilters } from '../context/FilterContext'
-import { apiRequest } from '../api/client'
+import { getClients } from '../api/clients'
 import { LogOut, RefreshCw } from 'lucide-preact'
 import { Link } from 'wouter'
 
@@ -21,14 +21,15 @@ export function AppShell({
   pageSubtitle,
   onRefresh,
 }: AppShellProps) {
-  const { user, logout } = useAuth()
+  const { user, logout, hasPermission } = useAuth()
   const { activeTenant, setActiveTenant } = useGlobalFilters()
   const [clients, setClients] = useState<any[]>([])
   const [refreshing, setRefreshing] = useState(false)
 
   useEffect(() => {
-    // Fetch registered clients/projects for dropdown
-    apiRequest<any[]>('/clients')
+    // Fetch registered clients/projects for dropdown (memoized module-level cache
+    // so Overview, Issues, modals & this shell don't fire N parallel /clients calls)
+    getClients()
       .then((data) => setClients(data || []))
       .catch((err) => console.error('Failed to load projects list', err))
   }, [])
@@ -44,21 +45,19 @@ export function AppShell({
   }
 
   const navItems = [
-    { path: '/', label: 'Overview', icon: 'dashboard' },
-    { path: '/diagnostics', label: 'Diagnostic Stream', icon: 'data_object' },
-    { path: '/crash-center', label: 'Crash Center', icon: 'error' },
-    { path: '/issues', label: 'Issues & Tickets', icon: 'confirmation_number' },
-    { path: '/session-replay', label: 'Session Replay', icon: 'play_circle' },
-    { path: '/action-logs', label: 'Action Logs', icon: 'list_alt' },
-    ...(user?.role === 'ADMIN'
-      ? [
-          { path: '/user-management', label: 'User Management', icon: 'group' },
-          { path: '/client-management', label: 'Client Management', icon: 'dns' },
-        ]
-      : []),
+    { path: '/', label: 'Overview', icon: 'dashboard', permission: 'view_overview' },
+    { path: '/diagnostics', label: 'Diagnostic Stream', icon: 'data_object', permission: 'view_diagnostics' },
+    { path: '/crash-center', label: 'Crash Center', icon: 'error', permission: 'view_crash_center' },
+    { path: '/issues', label: 'Issues & Tickets', icon: 'confirmation_number', permission: 'view_issues' },
+    { path: '/session-replay', label: 'Session Replay', icon: 'play_circle', permission: 'view_session_replay' },
+    { path: '/action-logs', label: 'Action Logs', icon: 'list_alt', permission: 'view_action_logs' },
+    { path: '/user-management', label: 'User Management', icon: 'group', permission: 'manage_users' },
+    { path: '/client-management', label: 'Client Management', icon: 'dns', permission: 'manage_clients' },
   ]
 
-  const activeNavItem = navItems.find(
+  const filteredNavItems = navItems.filter((item) => hasPermission(item.permission))
+
+  const activeNavItem = filteredNavItems.find(
     (n) => currentPath === n.path || (n.path !== '/' && currentPath.startsWith(n.path))
   )
   const displayTitle = pageTitle || activeNavItem?.label || 'Dashboard'
@@ -103,7 +102,7 @@ export function AppShell({
 
         {/* Nav Items */}
         <nav class="flex-1 overflow-y-auto py-2 flex flex-col gap-1">
-          {navItems.map((item) => {
+          {filteredNavItems.map((item) => {
             const isActive =
               currentPath === item.path ||
               (item.path !== '/' && currentPath.startsWith(item.path))

@@ -1,6 +1,7 @@
 import { Elysia, t } from 'elysia'
 import { IngestService } from './ingest.service'
 import { telemetrySecurity } from '../../middleware/telemetry-security'
+import { ingestRateLimiter, isJsonContentType } from '../../middleware/rate-limit'
 
 // Schema for diagnostics timeline payloads
 const diagnosticsSchema = t.Object({
@@ -35,8 +36,8 @@ const diagnosticsSchema = t.Object({
       http_status: t.Optional(t.Number()),
       method: t.Optional(t.String()),
       http_method: t.Optional(t.String()),
-      activeComponentsCount: t.Optional(t.Any()),
-      activeComponents: t.Optional(t.Any())
+      activeComponentsCount: t.Optional(t.Record(t.String(), t.Number())),
+      activeComponents: t.Optional(t.Record(t.String(), t.Number()))
     })
   )
 })
@@ -53,20 +54,43 @@ const actionSchema = t.Object({
   timestamp: t.Optional(t.String())
 })
 
+/** Hard cap on the raw request body size (bytes). */
+const MAX_INGEST_BYTES = 2 * 1024 * 1024 // 2 MB
+
+function enforceIngestLimits(request: Request): { allowed: boolean; status: number; message: string } {
+  if (!isJsonContentType(request)) {
+    return { allowed: false, status: 415, message: 'Content-Type must be application/json' }
+  }
+  if (!ingestRateLimiter(request)) {
+    return { allowed: false, status: 429, message: 'Too many ingest requests. Please retry later.' }
+  }
+  const contentLength = Number(request.headers.get('content-length') || 0)
+  if (contentLength > MAX_INGEST_BYTES) {
+    return { allowed: false, status: 413, message: 'Payload too large' }
+  }
+  return { allowed: true, status: 200, message: 'ok' }
+}
+
 export const ingestRoutes = new Elysia({ prefix: '/api/v1' })
   .use(telemetrySecurity)
 
   // Ingest Client Diagnostics payload (Primary SDK sync)
   .post(
     '/monitoring/sync',
-    async ({ body, telemetryCredentials, set }: any) => {
+    async ({ body, request, telemetryCredentials, set }: any) => {
+      const limit = enforceIngestLimits(request)
+      if (!limit.allowed) {
+        set.status = limit.status
+        return { status: 'error', message: limit.message }
+      }
       try {
         const result = await IngestService.ingestDiagnostics(body as any, telemetryCredentials.projectId)
         set.status = 200
         return { status: 'success', message: 'Diagnostics ingested successfully', ingestedCount: result.count }
       } catch (err: any) {
+        console.error('Diagnostics ingest failed:', err)
         set.status = 500
-        return { status: 'error', message: err.message }
+        return { status: 'error', message: 'Failed to ingest diagnostics' }
       }
     },
     {
@@ -78,14 +102,20 @@ export const ingestRoutes = new Elysia({ prefix: '/api/v1' })
   // Ingest Client Diagnostics payload (Alias/Legacy endpoint)
   .post(
     '/ingest/diagnostics',
-    async ({ body, telemetryCredentials, set }: any) => {
+    async ({ body, request, telemetryCredentials, set }: any) => {
+      const limit = enforceIngestLimits(request)
+      if (!limit.allowed) {
+        set.status = limit.status
+        return { status: 'error', message: limit.message }
+      }
       try {
         const result = await IngestService.ingestDiagnostics(body as any, telemetryCredentials.projectId)
         set.status = 200
         return { status: 'success', message: 'Diagnostics ingested successfully', ingestedCount: result.count }
       } catch (err: any) {
+        console.error('Diagnostics ingest failed:', err)
         set.status = 500
-        return { status: 'error', message: err.message }
+        return { status: 'error', message: 'Failed to ingest diagnostics' }
       }
     },
     {
@@ -97,14 +127,20 @@ export const ingestRoutes = new Elysia({ prefix: '/api/v1' })
   // Ingest Business Audit Action Log
   .post(
     '/ingest/actions',
-    async ({ body, telemetryCredentials, set }: any) => {
+    async ({ body, request, telemetryCredentials, set }: any) => {
+      const limit = enforceIngestLimits(request)
+      if (!limit.allowed) {
+        set.status = limit.status
+        return { status: 'error', message: limit.message }
+      }
       try {
         await IngestService.ingestAction(body as any, telemetryCredentials.projectId)
         set.status = 200
         return { status: 'success', message: 'Action log ingested successfully' }
       } catch (err: any) {
+        console.error('Action log ingest failed:', err)
         set.status = 500
-        return { status: 'error', message: err.message }
+        return { status: 'error', message: 'Failed to ingest action log' }
       }
     },
     {

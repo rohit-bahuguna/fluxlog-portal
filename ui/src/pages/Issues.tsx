@@ -4,6 +4,7 @@ import { SearchInput } from '../components/SearchInput'
 import { LoadingState, EmptyState } from '../components/States'
 import { apiRequest } from '../api/client'
 import { formatIST } from '../utils/date'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { CreateIssueModal } from '../components/CreateIssueModal'
 import {
   Tag,
@@ -16,10 +17,13 @@ import {
   Cpu,
 } from 'lucide-preact'
 import { useAuth } from '../hooks/useAuth'
+import { useToast } from '../hooks/useToast'
+import { ChevronLeft, ChevronRight } from 'lucide-preact'
 import { Link } from 'wouter'
 
 export function Issues() {
   const { hasPermission } = useAuth()
+  const { showToast } = useToast()
   const [issues, setIssues] = useState<any[]>([])
   const [metrics, setMetrics] = useState({
     total: 0,
@@ -37,6 +41,12 @@ export function Issues() {
   const [tenantFilter, setTenantFilter] = useState('ALL')
   const [severityFilter, setSeverityFilter] = useState('ALL')
   const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search, 400)
+
+  // Pagination
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize] = useState(25)
+  const [totalPages, setTotalPages] = useState(1)
 
   // Modals & Drawers
   const [createModalOpen, setCreateModalOpen] = useState(false)
@@ -48,7 +58,9 @@ export function Issues() {
     if (tenantFilter !== 'ALL') params.set('tenantId', tenantFilter)
     if (statusFilter !== 'ALL') params.set('status', statusFilter)
     if (severityFilter !== 'ALL') params.set('severity', severityFilter)
-    if (search.trim()) params.set('search', search.trim())
+    if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim())
+    params.set('page', String(currentPage))
+    params.set('limit', String(pageSize))
 
     Promise.all([
       apiRequest<any>(`/issues?${params.toString()}`),
@@ -58,6 +70,7 @@ export function Issues() {
       .then(([res, clientList, userList]) => {
         setIssues(res?.tickets || [])
         if (res?.metrics) setMetrics(res.metrics)
+        setTotalPages(res?.totalPages || 1)
         setClients(clientList || [])
         setUsers(userList || [])
       })
@@ -67,15 +80,21 @@ export function Issues() {
 
   useEffect(() => {
     fetchIssues()
-  }, [statusFilter, tenantFilter, severityFilter, search])
+  }, [statusFilter, tenantFilter, severityFilter, debouncedSearch, currentPage, pageSize])
 
   const handleStatusChange = (issueId: number, newStatus: string) => {
     apiRequest<any>(`/issues/${issueId}`, {
       method: 'PATCH',
       body: JSON.stringify({ status: newStatus }),
     })
-      .then(() => fetchIssues())
-      .catch((err) => console.error('Failed to update issue status', err))
+      .then(() => {
+        fetchIssues()
+        showToast(`Ticket status updated to ${newStatus}`)
+      })
+      .catch((err) => {
+        console.error('Failed to update issue status', err)
+        showToast(`Failed to update status: ${err.message || 'Access denied'}`, 'error')
+      })
   }
 
   const handleAssigneeChange = (issueId: number, userId: string) => {
@@ -83,8 +102,14 @@ export function Issues() {
       method: 'PATCH',
       body: JSON.stringify({ assigned_to: userId ? Number(userId) : null }),
     })
-      .then(() => fetchIssues())
-      .catch((err) => console.error('Failed to update issue assignee', err))
+      .then(() => {
+        fetchIssues()
+        showToast(userId ? 'Ticket assignee updated successfully' : 'Ticket unassigned')
+      })
+      .catch((err) => {
+        console.error('Failed to update issue assignee', err)
+        showToast(`Failed to update assignee: ${err.message || 'Access denied'}`, 'error')
+      })
   }
 
   const handleDeleteIssue = (issueId: number) => {
@@ -202,7 +227,10 @@ export function Issues() {
               <button
                 key={st}
                 type="button"
-                onClick={() => setStatusFilter(st)}
+                onClick={() => {
+                  setStatusFilter(st)
+                  setCurrentPage(1)
+                }}
                 class={`px-2.5 py-1 rounded font-bold transition-colors ${
                   statusFilter === st
                     ? 'bg-[#3b82f6] text-white shadow'
@@ -214,12 +242,22 @@ export function Issues() {
             ))}
           </div>
 
-          <SearchInput value={search} onInput={setSearch} placeholder="Search ticket key, title, route..." />
+          <SearchInput
+            value={search}
+            onInput={(val) => {
+              setSearch(val)
+              setCurrentPage(1)
+            }}
+            placeholder="Search ticket key, title, route..."
+          />
 
           {/* Tenant Filter */}
           <select
             value={tenantFilter}
-            onChange={(e: any) => setTenantFilter(e.target.value)}
+            onChange={(e: any) => {
+              setTenantFilter(e.target.value)
+              setCurrentPage(1)
+            }}
             class="bg-[#090d16] border border-[#334155] rounded text-slate-300 font-mono text-xs py-1.5 px-2.5 focus:outline-none"
           >
             <option value="ALL">Tenant: All Tenants</option>
@@ -233,7 +271,10 @@ export function Issues() {
           {/* Severity Filter */}
           <select
             value={severityFilter}
-            onChange={(e: any) => setSeverityFilter(e.target.value)}
+            onChange={(e: any) => {
+              setSeverityFilter(e.target.value)
+              setCurrentPage(1)
+            }}
             class="bg-[#090d16] border border-[#334155] rounded text-slate-300 font-mono text-xs py-1.5 px-2.5 focus:outline-none"
           >
             <option value="ALL">Severity: All</option>
@@ -308,7 +349,7 @@ export function Issues() {
                             Inspect
                           </button>
 
-                          {item.session_id && (
+                          {item.session_id && hasPermission('view_session_replay') && (
                             <Link
                               href={`/session-replay?sessionId=${item.session_id}`}
                               class="bg-[#3b82f6] hover:bg-blue-600 text-white px-2 py-1 rounded text-[11px] font-mono font-semibold inline-flex items-center gap-1 transition-colors shadow"
@@ -413,6 +454,34 @@ export function Issues() {
             </table>
           </div>
         )}
+
+        {/* Pagination Footer */}
+        <div class="p-3 border-t border-[#1e293b] flex items-center justify-between bg-[#090d16]/40">
+          <span class="text-xs font-mono text-slate-400">
+            Page <strong class="text-white">{currentPage}</strong> of{' '}
+            <strong class="text-white">{totalPages}</strong>
+          </span>
+          <div class="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              disabled={currentPage <= 1 || loading}
+              class="p-1.5 bg-[#090d16] border border-[#334155] rounded text-slate-300 hover:bg-[#1e293b] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              title="Previous Page"
+            >
+              <ChevronLeft class="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              disabled={currentPage >= totalPages || loading}
+              class="p-1.5 bg-[#090d16] border border-[#334155] rounded text-slate-300 hover:bg-[#1e293b] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              title="Next Page"
+            >
+              <ChevronRight class="w-4 h-4" />
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Create Issue Modal */}
@@ -472,7 +541,7 @@ export function Issues() {
             )}
 
             <div class="pt-4 flex justify-end gap-2 border-t border-[#1e293b]">
-              {selectedIssue.session_id && (
+              {selectedIssue.session_id && hasPermission('view_session_replay') && (
                 <Link
                   href={`/session-replay?sessionId=${selectedIssue.session_id}`}
                   class="bg-[#3b82f6] hover:bg-blue-600 text-white px-3 py-1.5 rounded text-xs font-mono font-semibold transition-colors inline-flex items-center gap-1.5 shadow"

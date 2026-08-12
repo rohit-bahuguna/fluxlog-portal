@@ -7,7 +7,10 @@ export function checkRole(user: UserPayload | null, allowedRoles: Array<'ADMIN' 
 
 export function checkPermission(user: UserPayload | null, requiredPermission: string): boolean {
   if (!user) return false
-  if (user.role === 'ADMIN') return true
   const perms = Array.isArray(user.permissions) ? user.permissions : []
+  if (requiredPermission === 'view_passwords') {
+    return perms.includes(requiredPermission)
+  }
+  if (user.role === 'ADMIN') return true
   return perms.includes(requiredPermission)
 }

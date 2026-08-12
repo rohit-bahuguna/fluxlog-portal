@@ -11,15 +11,15 @@ export const issuesRoutes = new Elysia({ prefix: '/api/v1/issues' })
    * List tickets with filters & metrics summary (Available to all logged in users with view access)
    */
   .get('/', async ({ user, query, set }: any) => {
-    if (!checkRole(user, ['ADMIN', 'DEVELOPER', 'TESTER'])) {
-      set.status = 401
-      return { status: 'error', message: 'Unauthorized' }
+    if (!checkPermission(user, 'view_issues')) {
+      set.status = 403
+      return { status: 'error', message: 'Forbidden: Missing view_issues permission' }
     }
     const tenantId = query?.tenantId
     const status = query?.status
     const severity = query?.severity
     const search = query?.search
-    const data = await IssuesService.getIssues(tenantId, status, severity, search)
+    const data = await IssuesService.getIssues(user, tenantId, status, severity, search)
     return { status: 'success', data }
   })
 
@@ -71,6 +71,18 @@ export const issuesRoutes = new Elysia({ prefix: '/api/v1/issues' })
       return { status: 'error', message: 'Invalid issue ID' }
     }
 
+    // Retrieve ticket to check assignment
+    const ticket = await IssuesService.getIssueById(id)
+    if (!ticket) {
+      set.status = 404
+      return { status: 'error', message: 'Ticket not found' }
+    }
+
+    if (user?.role !== 'ADMIN' && ticket.assigned_to !== user.id) {
+      set.status = 403
+      return { status: 'error', message: 'Forbidden: You can only modify tickets assigned to you' }
+    }
+
     const { status, severity, assigned_to, title, description } = body || {}
 
     if (status && !checkPermission(user, 'change_ticket_status')) {
@@ -117,6 +129,18 @@ export const issuesRoutes = new Elysia({ prefix: '/api/v1/issues' })
     if (isNaN(id)) {
       set.status = 400
       return { status: 'error', message: 'Invalid issue ID' }
+    }
+
+    // Retrieve ticket to check assignment
+    const ticket = await IssuesService.getIssueById(id)
+    if (!ticket) {
+      set.status = 404
+      return { status: 'error', message: 'Ticket not found' }
+    }
+
+    if (user?.role !== 'ADMIN' && ticket.assigned_to !== user.id) {
+      set.status = 403
+      return { status: 'error', message: 'Forbidden: You can only delete tickets assigned to you' }
     }
 
     try {

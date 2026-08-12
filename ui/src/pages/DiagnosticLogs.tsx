@@ -8,6 +8,7 @@ import { apiRequest } from '../api/client'
 import { Database, ChevronRight, ChevronLeft, MousePointer, Navigation, Cpu, AlertTriangle, Wifi, Clock, Eye, Layers, Tag } from 'lucide-preact'
 
 import { formatIST } from '../utils/date'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { ErrorOccurrencesModal } from '../components/ErrorOccurrencesModal'
 import { CreateIssueModal } from '../components/CreateIssueModal'
 import { useAuth } from '../hooks/useAuth'
@@ -25,6 +26,7 @@ export function DiagnosticLogs() {
 
   // Filters & Pagination
   const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search, 400)
   const [tenantFilter, setTenantFilter] = useState('ALL')
   const [typeFilter, setTypeFilter] = useState('ALL')
   const [currentPage, setCurrentPage] = useState(1)
@@ -42,6 +44,9 @@ export function DiagnosticLogs() {
     }
     if (typeFilter !== 'ALL') {
       url += `&eventType=${encodeURIComponent(typeFilter)}`
+    }
+    if (debouncedSearch.trim().length >= 2) {
+      url += `&search=${encodeURIComponent(debouncedSearch.trim())}`
     }
 
     Promise.all([
@@ -66,22 +71,12 @@ export function DiagnosticLogs() {
 
   useEffect(() => {
     fetchDiagnostics()
-  }, [tenantFilter, typeFilter, currentPage, pageSize])
+  }, [tenantFilter, typeFilter, debouncedSearch, currentPage, pageSize])
 
-  const filteredEvents = events.filter((evt) => {
-    if (!search.trim()) return true
-    const q = search.toLowerCase()
-    return (
-      (evt.tenant_id || '').toLowerCase().includes(q) ||
-      (evt.event_type || '').toLowerCase().includes(q) ||
-      (evt.url || '').toLowerCase().includes(q) ||
-      (evt.element || '').toLowerCase().includes(q) ||
-      (evt.error_message || '').toLowerCase().includes(q) ||
-      (evt.session_id || '').toLowerCase().includes(q) ||
-      (evt.active_components || '').toLowerCase().includes(q) ||
-      (evt.http_method || '').toLowerCase().includes(q)
-    )
-  })
+  // Server-side search: the API applies the query on the full dataset, so the
+  // current page is already filtered — no client-side re-filtering (which would
+  // break pagination counts).
+  const filteredEvents = events
 
   const getEventIcon = (type: string) => {
     switch (type) {
@@ -348,13 +343,19 @@ export function DiagnosticLogs() {
                         )}
                       </td>
 
-                      <td class="p-3 font-mono text-[#3b82f6] text-[11px] whitespace-nowrap">
-                        <Link
-                          href={`/session-replay?sessionId=${item.session_id}`}
-                          class="hover:underline font-semibold"
-                        >
-                          {item.session_id ? item.session_id.split('_').pop() : 'session'}
-                        </Link>
+                      <td class="p-3 font-mono text-[11px] whitespace-nowrap">
+                        {hasPermission('view_session_replay') ? (
+                          <Link
+                            href={`/session-replay?sessionId=${item.session_id}`}
+                            class="text-[#3b82f6] hover:underline font-semibold"
+                          >
+                            {item.session_id ? item.session_id.split('_').pop() : 'session'}
+                          </Link>
+                        ) : (
+                          <span class="text-slate-500">
+                            {item.session_id ? item.session_id.split('_').pop() : 'session'}
+                          </span>
+                        )}
                       </td>
                       <td class="p-3 font-mono text-slate-400 text-[11px] whitespace-nowrap">
                         <span class="bg-[#090d16] border border-[#1e293b] px-2 py-0.5 rounded">

@@ -1,22 +1,22 @@
 import { Elysia } from 'elysia'
 import { ReportsService } from './reports.service'
 import { authMiddleware } from '../../middleware/auth.middleware'
-import { checkRole } from '../../middleware/rbac.middleware'
+import { checkRole, checkPermission } from '../../middleware/rbac.middleware'
 
 export const reportsRoutes = new Elysia({ prefix: '/api/v1/reports' })
   .use(authMiddleware)
   .get('/overview', async ({ user, set }: any) => {
-    if (!checkRole(user, ['ADMIN', 'DEVELOPER', 'TESTER'])) {
-      set.status = 401
-      return { status: 'error', message: 'Unauthorized' }
+    if (!checkPermission(user, 'view_overview')) {
+      set.status = 403
+      return { status: 'error', message: 'Forbidden: Missing view_overview permission' }
     }
     const data = await ReportsService.getOverview()
     return { status: 'success', data }
   })
   .get('/diagnostics', async ({ user, query, set }: any) => {
-    if (!checkRole(user, ['ADMIN', 'DEVELOPER', 'TESTER'])) {
-      set.status = 401
-      return { status: 'error', message: 'Unauthorized' }
+    if (!checkPermission(user, 'view_diagnostics')) {
+      set.status = 403
+      return { status: 'error', message: 'Forbidden: Missing view_diagnostics permission' }
     }
     const tenantId = query?.tenantId
     const eventType = query?.eventType
@@ -26,9 +26,9 @@ export const reportsRoutes = new Elysia({ prefix: '/api/v1/reports' })
     return { status: 'success', data }
   })
   .get('/errors', async ({ user, query, set }: any) => {
-    if (!checkRole(user, ['ADMIN', 'DEVELOPER', 'TESTER'])) {
-      set.status = 401
-      return { status: 'error', message: 'Unauthorized' }
+    if (!checkPermission(user, 'view_crash_center')) {
+      set.status = 403
+      return { status: 'error', message: 'Forbidden: Missing view_crash_center permission' }
     }
     const tenantId = query?.tenantId
     const limit = Number(query?.limit) || 50
@@ -36,18 +36,18 @@ export const reportsRoutes = new Elysia({ prefix: '/api/v1/reports' })
     return { status: 'success', data }
   })
   .get('/session/:sessionId', async ({ user, params, set }: any) => {
-    if (!checkRole(user, ['ADMIN', 'DEVELOPER'])) {
+    if (!checkPermission(user, 'view_session_replay')) {
       set.status = 403
-      return { status: 'error', message: 'Forbidden: Developer or Admin role required for Session Replay' }
+      return { status: 'error', message: 'Forbidden: Missing view_session_replay permission' }
     }
     const sessionId = params.sessionId
     const data = await ReportsService.getSessionReplay(sessionId)
     return { status: 'success', data }
   })
   .get('/freezes', async ({ user, query, set }: any) => {
-    if (!checkRole(user, ['ADMIN', 'DEVELOPER', 'TESTER'])) {
-      set.status = 401
-      return { status: 'error', message: 'Unauthorized' }
+    if (!checkPermission(user, 'view_diagnostics')) {
+      set.status = 403
+      return { status: 'error', message: 'Forbidden: Missing view_diagnostics permission' }
     }
     const tenantId = query?.tenantId
     const limit = Number(query?.limit) || 50
@@ -55,9 +55,9 @@ export const reportsRoutes = new Elysia({ prefix: '/api/v1/reports' })
     return { status: 'success', data }
   })
   .get('/actions', async ({ user, query, set }: any) => {
-    if (!checkRole(user, ['ADMIN', 'DEVELOPER', 'TESTER'])) {
-      set.status = 401
-      return { status: 'error', message: 'Unauthorized' }
+    if (!checkPermission(user, 'view_action_logs')) {
+      set.status = 403
+      return { status: 'error', message: 'Forbidden: Missing view_action_logs permission' }
     }
     const tenantId = query?.tenantId
     const moduleName = query?.module
@@ -66,9 +66,9 @@ export const reportsRoutes = new Elysia({ prefix: '/api/v1/reports' })
     return { status: 'success', data }
   })
   .get('/error-occurrences', async ({ user, query, set }: any) => {
-    if (!checkRole(user, ['ADMIN', 'DEVELOPER', 'TESTER'])) {
-      set.status = 401
-      return { status: 'error', message: 'Unauthorized' }
+    if (!checkPermission(user, 'view_diagnostics') && !checkPermission(user, 'view_crash_center')) {
+      set.status = 403
+      return { status: 'error', message: 'Forbidden: Missing view_diagnostics/view_crash_center permission' }
     }
     const errorMessage = query?.errorMessage
     const url = query?.url

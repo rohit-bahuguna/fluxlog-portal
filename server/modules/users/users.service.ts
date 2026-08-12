@@ -1,5 +1,6 @@
 import pool from '../../db/mysql'
 import bcrypt from 'bcryptjs'
+import crypto from 'crypto'
 
 export class UsersService {
   static async listUsers() {
@@ -23,7 +24,7 @@ export class UsersService {
   }
 
   static async createUser(email: string, role: string, createdBy: number, permissions?: string[]) {
-    const defaultPassword = 'Password123!'
+    const defaultPassword = crypto.randomBytes(8).toString('hex') + 'A1!'
     const hash = await bcrypt.hash(defaultPassword, 10)
     const permsJson = JSON.stringify(permissions || [])
 

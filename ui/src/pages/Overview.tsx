@@ -7,32 +7,66 @@ import { StatusBadge } from '../components/StatusBadge'
 import { SearchInput } from '../components/SearchInput'
 import { LoadingState } from '../components/States'
 import { apiRequest } from '../api/client'
+import { getClients } from '../api/clients'
 import { Server, ArrowUpDown } from 'lucide-preact'
 import { Link } from 'wouter'
 
 import { formatIST } from '../utils/date'
 
+const RANGE_HOURS: Record<TimeRange, number> = {
+  '15m': 1,
+  '1h': 1,
+  '6h': 6,
+  '24h': 24,
+  '7d': 168,
+}
+
+const RANGE_MINUTES: Record<TimeRange, number> = {
+  '15m': 60,
+  '1h': 60,
+  '6h': 360,
+  '24h': 1440,
+  '7d': 10080,
+}
+
+function parseChDate(value: string): Date | null {
+  if (!value) return null
+  const d = new Date(value.replace(' ', 'T') + 'Z')
+  return isNaN(d.getTime()) ? null : d
+}
+
+function bucketLabel(value: string): string {
+  const d = parseChDate(value)
+  if (!d) return value
+  return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
+}
+
 export function Overview() {
   const [timeRange, setTimeRange] = useState<TimeRange>('24h')
   const [overviewData, setOverviewData] = useState<any[]>([])
+  const [clientCards, setClientCards] = useState<any[]>([])
   const [clients, setClients] = useState<any[]>([])
+  const [trends, setTrends] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
 
   // Filters & Table state
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('ALL')
-  const [envFilter, setEnvFilter] = useState('ALL')
   const [sortColumn, setSortColumn] = useState('name')
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc')
 
   const fetchData = () => {
     setLoading(true)
     Promise.all([
-      apiRequest<any[]>('/reports/overview'),
-      apiRequest<any[]>('/clients'),
+      apiRequest<any[]>(`/reports/overview?minutes=${RANGE_MINUTES[timeRange]}`),
+      apiRequest<any[]>(`/reports/trends?hours=${RANGE_HOURS[timeRange]}`),
+      apiRequest<any[]>('/reports/client-card'),
+      getClients(),
     ])
-      .then(([overview, clientList]) => {
+      .then(([overview, trendRows, cards, clientList]) => {
         setOverviewData(overview || [])
+        setTrends(trendRows || [])
+        setClientCards(cards || [])
         setClients(clientList || [])
       })
       .catch((err) => console.error('Failed to load system overview', err))
@@ -46,52 +80,67 @@ export function Overview() {
   // Calculated stats
   const totalErrors = overviewData.reduce((acc, curr) => acc + (Number(curr.error_count) || 0), 0)
   const totalFreezes = overviewData.reduce((acc, curr) => acc + (Number(curr.freeze_count) || 0), 0)
+  const totalLeaks = overviewData.reduce((acc, curr) => acc + (Number(curr.leak_count) || 0), 0)
   const maxMemory = overviewData.reduce((acc, curr) => Math.max(acc, Number(curr.max_memory_mb) || 0), 0)
+  const totalEvents = overviewData.reduce((acc, curr) => acc + (Number(curr.event_count) || 0), 0)
 
-  // Simulated telemetry chart datasets based on timeRange (NO GRADIENTS)
-  const chartPointsCount = timeRange === '15m' ? 6 : timeRange === '1h' ? 10 : timeRange === '6h' ? 12 : 14
-  
-  const errorTrend = Array.from({ length: chartPointsCount }).map((_, i) => ({
-    label: `${i * 2}h`,
-    value: Math.round((totalErrors / chartPointsCount) * (i + 1 > chartPointsCount / 2 ? 1 : 0.5)),
+  // Real time-series datasets straight from ClickHouse
+  const errorTrend = trends.map((t) => ({
+    label: bucketLabel(t.bucket),
+    value: Number(t.error_count) || 0,
   }))
 
-  const freezeTrend = Array.from({ length: chartPointsCount }).map((_, i) => ({
-    label: `${i * 2}h`,
-    value: Math.round((totalFreezes / chartPointsCount) * (i + 1 > chartPointsCount / 2 ? 1 : 0.5)),
+  const freezeTrend = trends.map((t) => ({
+    label: bucketLabel(t.bucket),
+    value: Number(t.freeze_count) || 0,
   }))
 
-  const memoryTrend = Array.from({ length: chartPointsCount }).map((_, i) => ({
-    label: `${i * 2}h`,
-    value: maxMemory > 0 ? Math.round((maxMemory / chartPointsCount) * (i + 1)) : 0,
+  const memoryTrend = trends.map((t) => ({
+    label: bucketLabel(t.bucket),
+    value: Number(t.max_memory_mb) || 0,
   }))
 
-  // Derived client list based on ClickHouse telemetry
+  // Derived client list based on real ClickHouse telemetry (client-card)
+  const rangeMinutes = RANGE_MINUTES[timeRange]
+  const staleMs = rangeMinutes * 60 * 1000 + 5 * 60 * 1000
+  const now = Date.now()
+
   const enrichedClients = clients.map((c) => {
-    const metric = overviewData.find((m) => m.tenant_id === c.tenant_id) || {}
-    const errCount = Number(metric.error_count) || 0
-    let status = 'healthy'
-    if (errCount > 10) status = 'degraded'
-    if (errCount > 30) status = 'offline'
+    const card = clientCards.find((m) => m.tenant_id === c.tenant_id) || {}
+    const errCount = Number(card.error_count) || 0
+    const lastSeenRaw = card.last_seen as string | undefined
+    const lastSeenAt = parseChDate(lastSeenRaw || '')
+    const lastSeen = lastSeenAt ? formatIST(lastSeenAt.toISOString()) : 'Never'
+
+    let status = 'offline'
+    if (lastSeenAt) {
+      if (now - lastSeenAt.getTime() > staleMs) {
+        status = 'offline'
+      } else if (errCount > 10) {
+        status = 'degraded'
+      } else {
+        status = 'healthy'
+      }
+    }
 
     return {
       ...c,
-      env: 'production',
-      version: 'v1.0.0',
       status,
-      lastSeen: metric.last_sync ? formatIST(metric.last_sync) : 'Never',
+      lastSeen,
+      lastSeenAt,
       errors: errCount,
-      latency: 'Active',
-      memory: metric.max_memory_mb ? `${metric.max_memory_mb} MB` : '0 MB',
+      sessions: Number(card.sessions) || 0,
+      memory: card.max_memory_mb ? `${card.max_memory_mb} MB` : '0 MB',
     }
   })
 
   // Filtered & Sorted Clients
   const filteredClients = enrichedClients.filter((c) => {
-    const matchesSearch = c.name.toLowerCase().includes(searchQuery.toLowerCase()) || c.tenant_id.toLowerCase().includes(searchQuery.toLowerCase())
+    const matchesSearch =
+      c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      c.tenant_id.toLowerCase().includes(searchQuery.toLowerCase())
     const matchesStatus = statusFilter === 'ALL' || c.status.toUpperCase() === statusFilter
-    const matchesEnv = envFilter === 'ALL' || c.env.toUpperCase() === envFilter
-    return matchesSearch && matchesStatus && matchesEnv
+    return matchesSearch && matchesStatus
   })
 
   const sortedClients = [...filteredClients].sort((a: any, b: any) => {
@@ -136,8 +185,8 @@ export function Overview() {
         <MetricCard
           title="Total Registered ERP Clients"
           value={clients.length}
-          change="+1 this month"
-          changeType="positive"
+          change={`${healthyCount} reporting`}
+          changeType="neutral"
           context="Active tenant deployments"
         />
         <MetricCard
@@ -157,8 +206,8 @@ export function Overview() {
         <MetricCard
           title="Peak Memory Footprint"
           value={`${maxMemory} MB`}
-          change="Normal heap range"
-          changeType="neutral"
+          change={totalLeaks > 0 ? `${totalLeaks} leak warnings` : 'Normal heap range'}
+          changeType={totalLeaks > 0 ? 'negative' : 'neutral'}
           context="Highest memory allocation recorded"
         />
       </div>
@@ -186,13 +235,13 @@ export function Overview() {
             <div class="text-base font-bold text-red-400 mt-1">{offlineCount}</div>
           </div>
           <div class="bg-[#090d16] border border-[#1e293b] p-3 rounded">
-            <div class="text-[10px] text-slate-500 uppercase">Recent Crashes</div>
-            <div class="text-base font-bold text-slate-200 mt-1">{totalErrors}</div>
+            <div class="text-[10px] text-slate-500 uppercase">Events in Window</div>
+            <div class="text-base font-bold text-slate-200 mt-1">{totalEvents}</div>
           </div>
         </div>
       </div>
 
-      {/* Telemetry Line Charts (NO GRADIENTS) */}
+      {/* Telemetry Line Charts (real ClickHouse time series) */}
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
         <ChartCard title="Error Rate Over Time" data={errorTrend} color="#ef4444" unit=" errs" />
         <ChartCard title="UI Freezes Over Time" data={freezeTrend} color="#f59e0b" unit=" freeze" />
@@ -223,16 +272,6 @@ export function Overview() {
               <option value="DEGRADED">Degraded</option>
               <option value="OFFLINE">Offline</option>
             </select>
-
-            <select
-              value={envFilter}
-              onChange={(e: any) => setEnvFilter(e.target.value)}
-              class="bg-[#090d16] border border-[#334155] rounded text-slate-300 font-mono text-xs py-1.5 px-2 focus:outline-none"
-            >
-              <option value="ALL">Env: All</option>
-              <option value="PRODUCTION">Production</option>
-              <option value="STAGING">Staging</option>
-            </select>
           </div>
         </div>
 
@@ -246,16 +285,16 @@ export function Overview() {
                   <th class="p-3 cursor-pointer select-none hover:text-white" onClick={() => handleSort('name')}>
                     <span class="flex items-center gap-1">Client <ArrowUpDown class="w-3 h-3" /></span>
                   </th>
-                  <th class="p-3">Environment</th>
-                  <th class="p-3">Version</th>
                   <th class="p-3 cursor-pointer select-none hover:text-white" onClick={() => handleSort('status')}>
                     <span class="flex items-center gap-1">Status <ArrowUpDown class="w-3 h-3" /></span>
                   </th>
                   <th class="p-3">Last Seen</th>
                   <th class="p-3 cursor-pointer select-none hover:text-white" onClick={() => handleSort('errors')}>
-                    <span class="flex items-center gap-1">Errors (24h) <ArrowUpDown class="w-3 h-3" /></span>
+                    <span class="flex items-center gap-1">Errors ({timeRange}) <ArrowUpDown class="w-3 h-3" /></span>
                   </th>
-                  <th class="p-3">Latency</th>
+                  <th class="p-3 cursor-pointer select-none hover:text-white" onClick={() => handleSort('sessions')}>
+                    <span class="flex items-center gap-1">Sessions (24h) <ArrowUpDown class="w-3 h-3" /></span>
+                  </th>
                   <th class="p-3">Memory</th>
                   <th class="p-3 text-right">Actions</th>
                 </tr>
@@ -263,7 +302,7 @@ export function Overview() {
               <tbody class="divide-y divide-[#1e293b] font-sans">
                 {sortedClients.length === 0 ? (
                   <tr>
-                    <td colSpan={9} class="p-8 text-center text-slate-500 font-mono">
+                    <td colSpan={7} class="p-8 text-center text-slate-500 font-mono">
                       No ERP client instances match the selected filter query.
                     </td>
                   </tr>
@@ -274,8 +313,6 @@ export function Overview() {
                         {c.name}
                         <div class="text-[10px] font-mono text-slate-500">{c.tenant_id}</div>
                       </td>
-                      <td class="p-3 font-mono text-slate-400 uppercase text-[11px]">{c.env}</td>
-                      <td class="p-3 font-mono text-slate-400">{c.version}</td>
                       <td class="p-3">
                         <StatusBadge status={c.status} />
                       </td>
@@ -283,7 +320,7 @@ export function Overview() {
                       <td class="p-3 font-mono font-semibold">
                         <span class={c.errors > 0 ? 'text-red-400' : 'text-slate-400'}>{c.errors}</span>
                       </td>
-                      <td class="p-3 font-mono text-slate-400">{c.latency}</td>
+                      <td class="p-3 font-mono text-slate-400">{c.sessions}</td>
                       <td class="p-3 font-mono text-slate-400">{c.memory}</td>
                       <td class="p-3 text-right">
                         <Link

@@ -47,14 +47,18 @@ export function useAuth() {
     } finally {
       localStorage.removeItem('portal_user')
       setUser(null)
+      sessionStorage.setItem('pending_toast', JSON.stringify({ message: 'Successfully signed out.', type: 'info' }))
       window.location.href = '/login'
     }
   }
 
   const hasPermission = (permissionKey: string): boolean => {
     if (!user) return false
-    if (user.role === 'ADMIN') return true
     const perms = Array.isArray(user.permissions) ? user.permissions : []
+    if (permissionKey === 'view_passwords') {
+      return perms.includes(permissionKey)
+    }
+    if (user.role === 'ADMIN') return true
     return perms.includes(permissionKey)
   }
 

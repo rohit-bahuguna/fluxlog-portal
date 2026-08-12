@@ -243,12 +243,14 @@ export function CrashCenter() {
                 </button>
               ) : <div />}
 
-              <Link
-                href={`/session-replay?sessionId=${selectedCrash.session_id}`}
-                class="bg-[#3b82f6] hover:bg-blue-600 text-white px-3 py-1.5 rounded text-xs font-mono font-semibold transition-colors inline-flex items-center gap-1.5 shadow"
-              >
-                <Play class="w-3.5 h-3.5 fill-current" /> Launch Session Replay
-              </Link>
+              {hasPermission('view_session_replay') && (
+                <Link
+                  href={`/session-replay?sessionId=${selectedCrash.session_id}`}
+                  class="bg-[#3b82f6] hover:bg-blue-600 text-white px-3 py-1.5 rounded text-xs font-mono font-semibold transition-colors inline-flex items-center gap-1.5 shadow"
+                >
+                  <Play class="w-3.5 h-3.5 fill-current" /> Launch Session Replay
+                </Link>
+              )}
             </div>
           </div>
         </div>

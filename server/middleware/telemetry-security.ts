@@ -13,6 +13,39 @@ interface CachedClientSecurity {
 const clientCache = new Map<string, CachedClientSecurity>()
 const CACHE_TTL_MS = 5 * 60 * 1000 // 5 minutes
 
+/**
+ * Match an incoming browser origin against an allowlist entry.
+ * Supports:
+ *   - `*`                     -> any origin
+ *   - `https://example.com`   -> exact origin match
+ *   - `*.example.com`         -> any subdomain of example.com (domain-boundary checked)
+ */
+export function isOriginAllowed(origin: string, allowed: string): boolean {
+  const allowedEntry = allowed.trim().toLowerCase()
+  if (allowedEntry === '*') return true
+
+  if (allowedEntry.startsWith('*.')) {
+    const domain = allowedEntry.substring(2)
+    try {
+      const hostname = new URL(origin).hostname.toLowerCase()
+      // hostname.endsWith('.example.com') — never matches 'badexample.com'
+      return hostname.endsWith('.' + domain)
+    } catch {
+      return false
+    }
+  }
+
+  return origin.trim().toLowerCase() === allowedEntry
+}
+
+export function invalidateTelemetryCache(apiKey?: string) {
+  if (apiKey) {
+    clientCache.delete(apiKey)
+  } else {
+    clientCache.clear()
+  }
+}
+
 export async function authorizeTelemetryUpload(
   apiKey: string,
   projectId: string,
@@ -70,15 +103,7 @@ export async function authorizeTelemetryUpload(
 
   // 3. Verify CORS Origin
   if (origin && cached.allowedOrigins && cached.allowedOrigins.length > 0) {
-    const formattedOrigin = origin.trim().toLowerCase()
-    const isAllowed = cached.allowedOrigins.some((allowed) => {
-      if (allowed === '*') return true
-      if (allowed.startsWith('*.')) {
-        const domain = allowed.substring(2)
-        return formattedOrigin.endsWith(domain)
-      }
-      return allowed === formattedOrigin
-    })
+    const isAllowed = cached.allowedOrigins.some((allowed) => isOriginAllowed(origin, allowed))
 
     if (!isAllowed) {
       return { authorized: false, statusCode: 403, message: 'Origin domain is not whitelisted' }

@@ -21,7 +21,7 @@ export async function apiRequest<T = any>(endpoint: string, options: RequestInit
   if (response.status === 401) {
     localStorage.removeItem('portal_user')
     if (window.location.pathname !== '/login') {
-      window.location.href = '/login'
+      window.location.assign('/login')
     }
     throw new Error('Unauthorized')
   }
