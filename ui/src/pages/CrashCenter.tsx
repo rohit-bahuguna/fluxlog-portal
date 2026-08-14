@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'preact/hooks'
+import { useState, useEffect, useMemo, useRef } from 'preact/hooks'
 import { AppShell } from '../components/AppShell'
 import { SearchInput } from '../components/SearchInput'
 import { TimeRangeSelector, type TimeRange } from '../components/TimeRangeSelector'
@@ -18,6 +18,7 @@ export function CrashCenter() {
   const { hasPermission } = useAuth()
   const [errors, setErrors] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
+  const fetchSeqRef = useRef(0)
 
   // Filter controls
   const [search, setSearch] = useState('')
@@ -32,11 +33,13 @@ export function CrashCenter() {
   const [createTicketData, setCreateTicketData] = useState<any | null>(null)
 
   const fetchErrors = () => {
+    // C14: only the latest request may write state.
+    const seq = ++fetchSeqRef.current
     setLoading(true)
     apiRequest<any[]>('/reports/errors')
-      .then((data) => setErrors(data || []))
-      .catch((err) => console.error('Failed to load crash feed', err))
-      .finally(() => setLoading(false))
+      .then((data) => { if (seq === fetchSeqRef.current) setErrors(data || []) })
+      .catch((err) => { if (seq === fetchSeqRef.current) console.error('Failed to load crash feed', err) })
+      .finally(() => { if (seq === fetchSeqRef.current) setLoading(false) })
   }
 
   useEffect(() => {
@@ -45,11 +48,15 @@ export function CrashCenter() {
 
   const displayErrors = errors
 
-  const occurrenceMap: Record<string, number> = {}
-  errors.forEach((e) => {
-    const key = e.error_message || e.url || 'unknown_error'
-    occurrenceMap[key] = (occurrenceMap[key] || 0) + 1
-  })
+  // P9: rebuild the occurrence map only when the source list changes.
+  const occurrenceMap: Record<string, number> = useMemo(() => {
+    const map: Record<string, number> = {}
+    errors.forEach((e) => {
+      const key = e.error_message || e.url || 'unknown_error'
+      map[key] = (map[key] || 0) + 1
+    })
+    return map
+  }, [errors])
 
   const filteredErrors = displayErrors.filter((e) => {
     const matchesSearch = e.error_message.toLowerCase().includes(search.toLowerCase()) || e.tenant_id.toLowerCase().includes(search.toLowerCase()) || (e.url || '').toLowerCase().includes(search.toLowerCase())

@@ -72,13 +72,21 @@ export function ClientManagement() {
           allowedOrigins: allowedOriginsInput 
         }),
       })
-      // The full key is returned exactly once, at creation time. Show it in a
-      // copyable banner so the DSN can be saved immediately.
-      const dsn = `${window.location.origin}/${res.tenantId}?key=${res.apiKey}`
-      setIssuedSecret(dsn)
-      setNotification(
-        `Client Registered! Copy the DSN below now — the secret key is masked on every later view.`
-      )
+      // C16: the full key is returned exactly once at creation time — but only if
+      // the actor holds view_passwords. If the server masked it, don't build an
+      // unusable one-time DSN; direct the user to an admin instead.
+      if (isKeyMasked(res)) {
+        setIssuedSecret(null)
+        setNotification(
+          'Client registered, but you do not have view_passwords, so the API key was masked. Ask an admin with that permission to reveal the DSN.'
+        )
+      } else {
+        const dsn = `${window.location.origin}/${res.tenantId}?key=${res.apiKey}`
+        setIssuedSecret(dsn)
+        setNotification(
+          'Client Registered! Copy the DSN below now — the secret key is masked on every later view.'
+        )
+      }
       setIsRegisterClientOpen(false)
       setClientName('')
       setTenantId('')
@@ -392,6 +400,7 @@ app.mount('#app')`
                   <span class="text-[9px] font-mono text-slate-500">Comma-separated</span>
                 </div>
                 <input
+                  key={selectedClient.id}
                   type="text"
                   placeholder="e.g. https://domain.com, *.local.dev"
                   defaultValue={selectedClient.allowedOrigins || ''}

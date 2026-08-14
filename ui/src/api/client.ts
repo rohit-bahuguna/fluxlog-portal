@@ -26,11 +26,20 @@ export async function apiRequest<T = any>(endpoint: string, options: RequestInit
     throw new Error('Unauthorized')
   }
 
-  const json = await response.json()
+  // C20: never call response.json() on a non-JSON body (HTML proxy error, etc.).
+  const contentType = response.headers.get('content-type') || ''
+  const isJson = contentType.toLowerCase().includes('application/json')
 
   if (!response.ok) {
-    throw new Error(json.message || 'API request failed')
+    if (isJson) {
+      const json = await response.json().catch(() => null)
+      throw new Error(json?.message || `API request failed (${response.status})`)
+    }
+    throw new Error(`API request failed (${response.status})`)
   }
 
-  return json.data !== undefined ? json.data : json
+  if (!isJson) return null as T
+
+  const json = await response.json().catch(() => null)
+  return json?.data !== undefined ? json.data : json
 }

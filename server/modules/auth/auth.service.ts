@@ -37,6 +37,8 @@ export class AuthService {
       email: user.email,
       role: user.role,
       permissions: Array.isArray(parsedPerms) ? parsedPerms : [],
+      ver: Number(user.tokenVersion) || 0,
+      tenantId: user.tenantId || null,
     }
 
     const token = generateToken(payload)

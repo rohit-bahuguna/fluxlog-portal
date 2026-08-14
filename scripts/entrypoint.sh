@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Monitoring Portal container bootstrap
+# Fluxlog Portal container bootstrap
 #
 # Databases are installed & provisioned on the HOST by scripts/start.sh.
 # This script only waits for them to be reachable (the container often starts

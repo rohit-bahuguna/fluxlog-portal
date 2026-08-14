@@ -1,7 +1,7 @@
 import { Elysia, t } from 'elysia'
 import { IssuesService } from './issues.service'
 import { authMiddleware } from '../../middleware/auth.middleware'
-import { checkRole, checkPermission } from '../../middleware/rbac.middleware'
+import { checkRole, checkPermission, resolveTenant } from '../../middleware/rbac.middleware'
 
 export const issuesRoutes = new Elysia({ prefix: '/api/v1/issues' })
   .use(authMiddleware)
@@ -15,11 +15,13 @@ export const issuesRoutes = new Elysia({ prefix: '/api/v1/issues' })
       set.status = 403
       return { status: 'error', message: 'Forbidden: Missing view_issues permission' }
     }
-    const tenantId = query?.tenantId
+    const tenantId = resolveTenant(user, query?.tenantId)
     const status = query?.status
     const severity = query?.severity
     const search = query?.search
-    const data = await IssuesService.getIssues(user, tenantId, status, severity, search)
+    const page = Number(query?.page) || 1
+    const limit = Number(query?.limit) || 25
+    const data = await IssuesService.getIssues(user, tenantId, status, severity, search, page, limit)
     return { status: 'success', data }
   })
 
@@ -65,6 +67,10 @@ export const issuesRoutes = new Elysia({ prefix: '/api/v1/issues' })
    * Update status, severity, or assignment of an issue ticket
    */
   .patch('/:id', async ({ user, params, body, set }: any) => {
+    if (!user) {
+      set.status = 401
+      return { status: 'error', message: 'Unauthorized' }
+    }
     const id = Number(params?.id)
     if (isNaN(id)) {
       set.status = 400
@@ -72,13 +78,13 @@ export const issuesRoutes = new Elysia({ prefix: '/api/v1/issues' })
     }
 
     // Retrieve ticket to check assignment
-    const ticket = await IssuesService.getIssueById(id)
+    const ticket = await IssuesService.getIssueOwnership(id)
     if (!ticket) {
       set.status = 404
       return { status: 'error', message: 'Ticket not found' }
     }
 
-    if (user?.role !== 'ADMIN' && ticket.assigned_to !== user.id) {
+    if (user.role !== 'ADMIN' && ticket.assigned_to !== user.id) {
       set.status = 403
       return { status: 'error', message: 'Forbidden: You can only modify tickets assigned to you' }
     }
@@ -121,6 +127,10 @@ export const issuesRoutes = new Elysia({ prefix: '/api/v1/issues' })
    * Delete an issue ticket (Requires delete_ticket permission)
    */
   .delete('/:id', async ({ user, params, set }: any) => {
+    if (!user) {
+      set.status = 401
+      return { status: 'error', message: 'Unauthorized' }
+    }
     if (!checkPermission(user, 'delete_ticket')) {
       set.status = 403
       return { status: 'error', message: 'Forbidden: Missing delete_ticket permission' }
@@ -132,13 +142,13 @@ export const issuesRoutes = new Elysia({ prefix: '/api/v1/issues' })
     }
 
     // Retrieve ticket to check assignment
-    const ticket = await IssuesService.getIssueById(id)
+    const ticket = await IssuesService.getIssueOwnership(id)
     if (!ticket) {
       set.status = 404
       return { status: 'error', message: 'Ticket not found' }
     }
 
-    if (user?.role !== 'ADMIN' && ticket.assigned_to !== user.id) {
+    if (user.role !== 'ADMIN' && ticket.assigned_to !== user.id) {
       set.status = 403
       return { status: 'error', message: 'Forbidden: You can only delete tickets assigned to you' }
     }

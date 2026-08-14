@@ -1,4 +1,4 @@
--- MySQL Schema for Monitoring Portal
+-- MySQL Schema for Fluxlog Portal
 --
 -- NOTE: Applied by the versioned migration runner (server/db/init.ts) which
 -- tracks applied files in the `schema_migrations` table. New schema changes

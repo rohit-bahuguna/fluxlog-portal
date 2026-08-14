@@ -15,11 +15,28 @@ export interface IssueTicketInput {
   created_by?: string
   session_id?: string
   occurrence_count?: number
+  /** C8: detector watermark for the group — used to skip already-scanned increments. */
+  detectorMaxTs?: string | Date
 }
 
 const DETECTOR_KEY = 'historical_issue_scan'
 const MIN_RUN_INTERVAL_MS = 5 * 60 * 1000 // don't scan more often than this
+// C8: overlap + per-ticket watermark prevent backdated-event skips and double-counting.
+const SCAN_OVERLAP_MS = 60 * 1000
+// P2: bound the very first backfill (no watermark) to the last 30 days.
+const FIRST_RUN_WINDOW_DAYS = 30
+// P2: cap the number of groups a single detector pass creates.
+const MAX_SCAN_GROUPS = 5000
 let detectorRunning = false
+
+/**
+ * C13: single source of truth for "is this event critical" across both detector paths.
+ */
+export function isCriticalEvent(httpStatus: number | string, errorMessage?: string): boolean {
+  if (Number(httpStatus) === 500) return true
+  const msg = errorMessage || ''
+  return msg.includes('TypeError') || msg.includes('Uncaught')
+}
 
 export class IssuesService {
   /**
@@ -133,7 +150,7 @@ export class IssuesService {
         [...params, safeLimit, offset]
       )
 
-      // Summary metrics (should respect the same condition constraints)
+      // Summary metrics (C10: respect the same status/severity/search constraints)
       let statsConditions: string[] = ['1=1']
       let statsParams: any[] = []
 
@@ -145,6 +162,22 @@ export class IssuesService {
       if (tenantId && tenantId !== 'ALL') {
         statsConditions.push('tenant_id = ?')
         statsParams.push(tenantId)
+      }
+
+      if (status && status !== 'ALL') {
+        statsConditions.push('status = ?')
+        statsParams.push(status)
+      }
+
+      if (severity && severity !== 'ALL') {
+        statsConditions.push('severity = ?')
+        statsParams.push(severity)
+      }
+
+      if (search && search.trim()) {
+        const q = `%${search.trim().toLowerCase()}%`
+        statsConditions.push('(LOWER(ticket_key) LIKE ? OR LOWER(title) LIKE ? OR LOWER(route_url) LIKE ? OR LOWER(description) LIKE ?)')
+        statsParams.push(q, q, q, q)
       }
 
       const statsWhere = statsConditions.join(' AND ')
@@ -189,6 +222,17 @@ export class IssuesService {
   }
 
   /**
+   * C11: minimal projection for ownership checks (no internal columns).
+   */
+  static async getIssueOwnership(id: number) {
+    const [rows]: any = await pool.query(
+      'SELECT id, assigned_to FROM issue_tickets WHERE id = ? LIMIT 1',
+      [id]
+    )
+    return rows[0] || null
+  }
+
+  /**
    * Fetch a single issue ticket by ID
    */
   static async getIssueById(id: number) {
@@ -213,11 +257,16 @@ export class IssuesService {
     const lockName = `issue_upsert_${crypto.createHash('sha1').update(`${tenant}_${errKey}`).digest('hex')}`
     const conn = await pool.getConnection()
     try {
-      await conn.query('SELECT GET_LOCK(?, 10)', [lockName])
+      // C12: GET_LOCK can fail (timeout/other); never proceed without the lock.
+      const [lockRes]: any = await conn.query('SELECT GET_LOCK(?, 10)', [lockName])
+      const lockAcquired = Number(lockRes?.[0]?.GET_LOCK) === 1
+      if (!lockAcquired) {
+        throw new Error('Could not acquire issue upsert lock (GET_LOCK failed)')
+      }
       try {
         // Check if an existing unresolved issue exists for this tenant & error_key
         const [existing]: any = await conn.query(
-          `SELECT id, occurrence_count FROM issue_tickets 
+          `SELECT id, occurrence_count, last_scanned_ts FROM issue_tickets 
            WHERE tenant_id = ? AND error_key = ? AND status IN ('OPEN', 'IN_PROGRESS', 'PENDING')
            LIMIT 1`,
           [tenant, errKey]
@@ -225,12 +274,25 @@ export class IssuesService {
 
         if (existing && existing.length > 0) {
           const ticketId = existing[0].id
+          const maxTs = input.detectorMaxTs
+
+          // C8: skip incrementing if this detector pass already covered this group.
+          if (maxTs && existing[0].last_scanned_ts) {
+            const scanned = new Date(existing[0].last_scanned_ts).getTime()
+            const groupTs = new Date(maxTs).getTime()
+            if (!isNaN(scanned) && !isNaN(groupTs) && scanned >= groupTs) {
+              return { action: 'SKIPPED', ticketId, occurrence_count: existing[0].occurrence_count || 1 }
+            }
+          }
+
           const newCount = (existing[0].occurrence_count || 1) + (input.occurrence_count || 1)
+          const scanColumn = maxTs ? ', last_scanned_ts = GREATEST(COALESCE(last_scanned_ts, \'1970-01-01\'), ?)' : ''
+          const scanValue = maxTs ? new Date(maxTs).toISOString().replace('T', ' ').replace('Z', '') : null
           await conn.query(
             `UPDATE issue_tickets 
-             SET occurrence_count = ?, last_occurred_at = NOW(), session_id = COALESCE(?, session_id)
+             SET occurrence_count = ?, last_occurred_at = NOW(), session_id = COALESCE(?, session_id)${scanColumn}
              WHERE id = ?`,
-            [newCount, input.session_id || null, ticketId]
+            scanValue === null ? [newCount, input.session_id || null, ticketId] : [newCount, input.session_id || null, scanValue, ticketId]
           )
           return { action: 'INCREMENTED', ticketId, occurrence_count: newCount }
         }
@@ -239,11 +301,13 @@ export class IssuesService {
         // key from the auto-increment id (no MAX(id) races, no gaps after deletes).
         const tempKey = `TMP-${crypto.randomUUID()}`
         const truncatedTitle = (input.title || 'Untitled Issue').substring(0, 250)
+        const maxTs = input.detectorMaxTs
+        const scanValue = maxTs ? new Date(maxTs).toISOString().replace('T', ' ').replace('Z', '') : null
 
         const [res]: any = await conn.query(
           `INSERT INTO issue_tickets 
-            (ticket_key, title, description, tenant_id, route_url, error_key, event_type, severity, status, assigned_to, created_by, occurrence_count, session_id)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            (ticket_key, title, description, tenant_id, route_url, error_key, event_type, severity, status, assigned_to, created_by, occurrence_count, session_id, last_scanned_ts)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             tempKey,
             truncatedTitle,
@@ -258,6 +322,7 @@ export class IssuesService {
             input.created_by || 'AUTOMATED',
             input.occurrence_count || 1,
             input.session_id || null,
+            scanValue,
           ]
         )
 
@@ -410,54 +475,49 @@ export class IssuesService {
         })
       }
 
-      // 2. Errors — one grouped query for the whole batch
+      // 2. Errors — C7: count per-key from the CURRENT batch only (no 24h window,
+      //    no cross-sync accumulation), so occurrence counts can never inflate.
       const errorRows = rows.filter(
         (r) => r.event_type === 'error' || r.event_type === 'network_error' || Number(r.http_status) >= 400 || r.error_message
       )
       if (errorRows.length === 0) return
 
-      const keys = [...new Set(errorRows.map((r) => r.error_message || r.url || 'unknown_error'))]
-      if (keys.length === 0) return
+      const errorGroups = new Map<string, any>()
+      for (const row of errorRows) {
+        const key = row.error_message || row.url || 'unknown_error'
+        const gkey = `${row.tenant_id}|${key}`
+        const existing = errorGroups.get(gkey)
+        if (existing) {
+          existing.count += 1
+        } else {
+          errorGroups.set(gkey, {
+            tenant: row.tenant_id,
+            errKey: key,
+            url: row.url,
+            message: row.error_message || '',
+            stack: row.error_stack || '',
+            type: row.event_type || 'error',
+            status: Number(row.http_status) || 0,
+            sessionId: row.session_id,
+            count: 1,
+          })
+        }
+      }
 
-      const occurrencesRes: any = await clickhouse.query({
-        query: `
-          SELECT
-            multiIf(error_message != '', error_message, url != '', url, 'unknown_error') AS err_key,
-            tenant_id,
-            any(url) AS target_url,
-            any(error_message) AS err_msg,
-            any(error_stack) AS err_stack,
-            any(event_type) AS ev_type,
-            any(http_status) AS h_status,
-            any(session_id) AS sess_id,
-            count() AS cnt
-          FROM diagnostic_events
-          WHERE (event_type = 'error' OR event_type = 'network_error' OR http_status >= 400 OR error_message != '')
-            AND has({keys: Array(String)}, multiIf(error_message != '', error_message, url != '', url, 'unknown_error'))
-            AND timestamp >= now() - INTERVAL 24 HOUR
-          GROUP BY tenant_id, err_key
-          HAVING cnt >= 3
-        `,
-        query_params: { keys },
-        format: 'JSONEachRow',
-      })
-      const groups = await occurrencesRes.json()
-
-      for (const group of groups) {
-        const isCritical = Number(group.h_status) === 500 ||
-          (group.err_msg || '').includes('TypeError') ||
-          (group.err_msg || '').includes('Uncaught')
+      for (const g of errorGroups.values()) {
+        if (g.count < 3) continue // keep the original noise threshold (>= 3)
+        const isCritical = isCriticalEvent(g.status, g.message)
         await IssuesService.createOrIncrementIssue({
-          title: group.err_msg || `HTTP ${group.h_status || 500} Network Failure`,
-          description: group.err_stack || `Repeated failure detected on route: ${group.target_url}`,
-          tenant_id: group.tenant_id,
-          route_url: group.target_url,
-          error_key: group.err_key,
-          event_type: group.ev_type || 'error',
+          title: g.message || `HTTP ${g.status || 500} Network Failure`,
+          description: g.stack || `Repeated failure detected on route: ${g.url}`,
+          tenant_id: g.tenant,
+          route_url: g.url,
+          error_key: g.errKey,
+          event_type: g.type,
           severity: isCritical ? 'CRITICAL' : 'HIGH',
           created_by: 'AUTOMATED_DETECTOR',
-          session_id: group.sess_id,
-          occurrence_count: Number(group.cnt) || 1,
+          session_id: g.sessionId,
+          occurrence_count: g.count,
         })
       }
     } catch (err: any) {
@@ -469,27 +529,25 @@ export class IssuesService {
    * Scans ClickHouse for errors (>= 3 occurrences), memory leaks, and severe
    * UI freezes to automatically generate issue tickets.
    *
-   * Incremental: only events newer than the stored watermark are scanned, and
-   * the watermark is advanced to the newest scanned event timestamp — so
-   * occurrence counts are never double-counted across runs.
+   * Incremental with overlap: scans `timestamp >= since - SCAN_OVERLAP_MS`, and
+   * every ticket records `last_scanned_ts` so overlapping/backdated events are
+   * counted exactly once (C8). The watermark advances only past groups that were
+   * processed successfully — a failure stops the pass and is re-scanned next run.
+   * The first run (no watermark) is bounded to the last FIRST_RUN_WINDOW_DAYS (P2).
    */
   static async syncHistoricalIssues() {
     try {
       const watermark = await IssuesService.getDetectorWatermark()
-      const useSince = watermark ? 1 : 0
-      const since = watermark ? watermark.toISOString().replace('T', ' ').replace('Z', '.000') : ''
+      const sinceDate = watermark
+        ? new Date(watermark.getTime() - SCAN_OVERLAP_MS)
+        : new Date(Date.now() - FIRST_RUN_WINDOW_DAYS * 24 * 60 * 60 * 1000)
+      const since = sinceDate.toISOString().replace('T', ' ').replace('Z', '.000')
 
-      let newestScannedAt: Date | null = null
-      const trackMax = (rows: any[]) => {
-        for (const row of rows) {
-          if (row.max_ts) {
-            const d = new Date(row.max_ts)
-            if (!isNaN(d.getTime()) && (!newestScannedAt || d > newestScannedAt)) {
-              newestScannedAt = d
-            }
-          }
-        }
-      }
+      // Unified, time-ordered list of groups to process (all three detectors).
+      const groups: Array<{
+        maxTs: Date
+        process: () => Promise<unknown>
+      }> = []
 
       // 1. Grouped Errors occurring >= 3 times in ClickHouse
       const errorGroupsRes: any = await clickhouse.query({
@@ -507,28 +565,33 @@ export class IssuesService {
             count() as occurrences
           FROM diagnostic_events
           WHERE (event_type = 'error' OR event_type = 'network_error' OR http_status >= 400 OR error_message != '')
-            AND ({useSince: UInt8} = 0 OR timestamp > {since: DateTime64(3)})
+            AND timestamp >= {since: DateTime64(3)}
           GROUP BY tenant_id, err_key
           HAVING occurrences >= 3
+          LIMIT {maxGroups: UInt32}
         `,
-        query_params: { useSince, since },
+        query_params: { since, maxGroups: MAX_SCAN_GROUPS },
         format: 'JSONEachRow',
       })
       const errorGroups = await errorGroupsRes.json()
-      trackMax(errorGroups)
       for (const row of errorGroups) {
-        const isCritical = Number(row.h_status) === 500 || (row.err_msg || '').includes('TypeError')
-        await IssuesService.createOrIncrementIssue({
-          title: row.err_msg || `HTTP ${row.h_status || 500} Failure on ${row.target_url}`,
-          description: row.err_stack || `Repeated failure detected (${row.occurrences}x) on route: ${row.target_url}`,
-          tenant_id: row.tenant_id,
-          route_url: row.target_url,
-          error_key: row.err_key,
-          event_type: row.ev_type || 'error',
-          severity: isCritical ? 'CRITICAL' : 'HIGH',
-          created_by: 'AUTOMATED_DETECTOR',
-          session_id: row.sess_id,
-          occurrence_count: Number(row.occurrences) || 1,
+        const maxTs = new Date(row.max_ts)
+        groups.push({
+          maxTs,
+          process: () =>
+            IssuesService.createOrIncrementIssue({
+              title: row.err_msg || `HTTP ${row.h_status || 500} Failure on ${row.target_url}`,
+              description: row.err_stack || `Repeated failure detected (${row.occurrences}x) on route: ${row.target_url}`,
+              tenant_id: row.tenant_id,
+              route_url: row.target_url,
+              error_key: row.err_key,
+              event_type: row.ev_type || 'error',
+              severity: isCriticalEvent(row.h_status, row.err_msg) ? 'CRITICAL' : 'HIGH',
+              created_by: 'AUTOMATED_DETECTOR',
+              session_id: row.sess_id,
+              occurrence_count: Number(row.occurrences) || 1,
+              detectorMaxTs: maxTs,
+            }),
         })
       }
 
@@ -538,26 +601,32 @@ export class IssuesService {
           SELECT tenant_id, url, session_id, memory_mb, max(timestamp) as max_ts, count() as occurrences
           FROM diagnostic_events
           WHERE event_type = 'memory_leak_warning'
-            AND ({useSince: UInt8} = 0 OR timestamp > {since: DateTime64(3)})
+            AND timestamp >= {since: DateTime64(3)}
           GROUP BY tenant_id, url, session_id, memory_mb
+          LIMIT {maxGroups: UInt32}
         `,
-        query_params: { useSince, since },
+        query_params: { since, maxGroups: MAX_SCAN_GROUPS },
         format: 'JSONEachRow',
       })
       const memLeaks = await memLeaksRes.json()
-      trackMax(memLeaks)
       for (const row of memLeaks) {
-        await IssuesService.createOrIncrementIssue({
-          title: `Memory Leak Warning: Baseline Exceeded (${row.memory_mb || 0} MB)`,
-          description: `Component RAM usage spiked past operational safety threshold on route ${row.url}.`,
-          tenant_id: row.tenant_id,
-          route_url: row.url,
-          error_key: `memory_leak_${row.url}`,
-          event_type: 'memory_leak_warning',
-          severity: 'CRITICAL',
-          created_by: 'AUTOMATED_DETECTOR',
-          session_id: row.session_id,
-          occurrence_count: Number(row.occurrences) || 1,
+        const maxTs = new Date(row.max_ts)
+        groups.push({
+          maxTs,
+          process: () =>
+            IssuesService.createOrIncrementIssue({
+              title: `Memory Leak Warning: Baseline Exceeded (${row.memory_mb || 0} MB)`,
+              description: `Component RAM usage spiked past operational safety threshold on route ${row.url}.`,
+              tenant_id: row.tenant_id,
+              route_url: row.url,
+              error_key: `memory_leak_${row.url}`,
+              event_type: 'memory_leak_warning',
+              severity: 'CRITICAL',
+              created_by: 'AUTOMATED_DETECTOR',
+              session_id: row.session_id,
+              occurrence_count: Number(row.occurrences) || 1,
+              detectorMaxTs: maxTs,
+            }),
         })
       }
 
@@ -567,31 +636,55 @@ export class IssuesService {
           SELECT tenant_id, url, session_id, duration_ms, max(timestamp) as max_ts, count() as occurrences
           FROM diagnostic_events
           WHERE event_type = 'ui_freeze' AND duration_ms >= 1000
-            AND ({useSince: UInt8} = 0 OR timestamp > {since: DateTime64(3)})
+            AND timestamp >= {since: DateTime64(3)}
           GROUP BY tenant_id, url, session_id, duration_ms
+          LIMIT {maxGroups: UInt32}
         `,
-        query_params: { useSince, since },
+        query_params: { since, maxGroups: MAX_SCAN_GROUPS },
         format: 'JSONEachRow',
       })
       const freezes = await freezesRes.json()
-      trackMax(freezes)
       for (const row of freezes) {
-        await IssuesService.createOrIncrementIssue({
-          title: `Severe UI Freeze Lag (${row.duration_ms}ms)`,
-          description: `Client UI main thread blocked for ${row.duration_ms}ms on route ${row.url}.`,
-          tenant_id: row.tenant_id,
-          route_url: row.url,
-          error_key: `ui_freeze_${row.url}`,
-          event_type: 'ui_freeze',
-          severity: 'HIGH',
-          created_by: 'AUTOMATED_DETECTOR',
-          session_id: row.session_id,
-          occurrence_count: Number(row.occurrences) || 1,
+        const maxTs = new Date(row.max_ts)
+        groups.push({
+          maxTs,
+          process: () =>
+            IssuesService.createOrIncrementIssue({
+              title: `Severe UI Freeze Lag (${row.duration_ms}ms)`,
+              description: `Client UI main thread blocked for ${row.duration_ms}ms on route ${row.url}.`,
+              tenant_id: row.tenant_id,
+              route_url: row.url,
+              error_key: `ui_freeze_${row.url}`,
+              event_type: 'ui_freeze',
+              severity: 'HIGH',
+              created_by: 'AUTOMATED_DETECTOR',
+              session_id: row.session_id,
+              occurrence_count: Number(row.occurrences) || 1,
+              detectorMaxTs: maxTs,
+            }),
         })
       }
 
-      // Advance the watermark so the next run only sees newer events
-      await IssuesService.setDetectorWatermark(newestScannedAt || new Date())
+      // C8: process in timestamp order and only advance the watermark past groups
+      // that succeeded; on the first failure, stop (the rest re-scans next run).
+      groups.sort((a, b) => a.maxTs.getTime() - b.maxTs.getTime())
+      let lastSuccessfulMax: Date | null = null
+      for (const group of groups) {
+        try {
+          await group.process()
+          if (!lastSuccessfulMax || group.maxTs > lastSuccessfulMax) {
+            lastSuccessfulMax = group.maxTs
+          }
+        } catch (err: any) {
+          console.warn(
+            `[detector] group failed at ${group.maxTs.toISOString()}; stopping pass:`,
+            err?.message || err
+          )
+          break
+        }
+      }
+
+      await IssuesService.setDetectorWatermark(lastSuccessfulMax || sinceDate)
     } catch (err: any) {
       console.warn('syncHistoricalIssues warning:', err.message || err)
     }

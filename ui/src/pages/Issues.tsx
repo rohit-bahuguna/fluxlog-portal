@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'preact/hooks'
+import { useState, useEffect, useRef } from 'preact/hooks'
 import { AppShell } from '../components/AppShell'
 import { SearchInput } from '../components/SearchInput'
 import { LoadingState, EmptyState } from '../components/States'
 import { apiRequest } from '../api/client'
 import { formatIST } from '../utils/date'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
+import { useGlobalFilters } from '../context/FilterContext'
 import { CreateIssueModal } from '../components/CreateIssueModal'
 import {
   Tag,
@@ -35,10 +36,11 @@ export function Issues() {
   const [clients, setClients] = useState<any[]>([])
   const [users, setUsers] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
+  const fetchSeqRef = useRef(0)
 
-  // Filters
+  // Filters — C5: the global Active Project dropdown drives this page.
+  const { activeTenant: tenantFilter, setActiveTenant: setTenantFilter } = useGlobalFilters()
   const [statusFilter, setStatusFilter] = useState('ALL')
-  const [tenantFilter, setTenantFilter] = useState('ALL')
   const [severityFilter, setSeverityFilter] = useState('ALL')
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search, 400)
@@ -53,6 +55,8 @@ export function Issues() {
   const [selectedIssue, setSelectedIssue] = useState<any | null>(null)
 
   const fetchIssues = () => {
+    // C14: only the latest request may write state.
+    const seq = ++fetchSeqRef.current
     setLoading(true)
     const params = new URLSearchParams()
     if (tenantFilter !== 'ALL') params.set('tenantId', tenantFilter)
@@ -68,14 +72,15 @@ export function Issues() {
       apiRequest<any[]>('/users'),
     ])
       .then(([res, clientList, userList]) => {
+        if (seq !== fetchSeqRef.current) return
         setIssues(res?.tickets || [])
         if (res?.metrics) setMetrics(res.metrics)
         setTotalPages(res?.totalPages || 1)
         setClients(clientList || [])
         setUsers(userList || [])
       })
-      .catch((err) => console.error('Failed to load issues', err))
-      .finally(() => setLoading(false))
+      .catch((err) => { if (seq === fetchSeqRef.current) console.error('Failed to load issues', err) })
+      .finally(() => { if (seq === fetchSeqRef.current) setLoading(false) })
   }
 
   useEffect(() => {

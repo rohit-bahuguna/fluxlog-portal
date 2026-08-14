@@ -2,7 +2,7 @@ import { useState, useEffect } from 'preact/hooks'
 import { AppShell } from '../components/AppShell'
 import { SearchInput } from '../components/SearchInput'
 import { CodeBlock } from '../components/CodeBlock'
-import { LoadingState, EmptyState } from '../components/States'
+import { LoadingState, EmptyState, ErrorState } from '../components/States'
 import { apiRequest } from '../api/client'
 import { Eye } from 'lucide-preact'
 
@@ -12,6 +12,7 @@ export function ActionLogs() {
   const [logs, setLogs] = useState<any[]>([])
   const [snapshot, setSnapshot] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
 
   // Filters
   const [search, setSearch] = useState('')
@@ -20,6 +21,7 @@ export function ActionLogs() {
 
   const fetchActionLogs = () => {
     setLoading(true)
+    setLoadError(false)
     Promise.all([
       apiRequest<any[]>('/reports/actions'),
       apiRequest<any[]>('/reports/actions-snapshot'),
@@ -28,7 +30,11 @@ export function ActionLogs() {
         setLogs(data || [])
         setSnapshot(snap || [])
       })
-      .catch((err) => console.error('Failed to load audit logs', err))
+      .catch((err) => {
+        // C22: surface the failure instead of silently showing an empty page.
+        console.error('Failed to load audit logs', err)
+        setLoadError(true)
+      })
       .finally(() => setLoading(false))
   }
 
@@ -98,6 +104,12 @@ export function ActionLogs() {
       <div class="bg-[#1d2027] border border-[#1e293b] rounded overflow-hidden">
         {loading ? (
           <LoadingState message="Fetching ERP business audit stream..." />
+        ) : loadError ? (
+          <ErrorState message="Failed to load audit logs. Please try again." action={
+            <button type="button" onClick={fetchActionLogs} class="mt-2 bg-[#3b82f6] hover:bg-blue-600 text-white text-xs font-mono font-semibold px-3 py-1.5 rounded">
+              Retry
+            </button>
+          } />
         ) : filteredLogs.length === 0 ? (
           <EmptyState message="No audit logs found for the selected criteria." description="Audit records will be stream-ingested automatically from ERP backend transactions." />
         ) : (

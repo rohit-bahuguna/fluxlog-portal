@@ -5,16 +5,17 @@ import { ChartCard } from '../components/ChartCard'
 import { TimeRangeSelector, type TimeRange } from '../components/TimeRangeSelector'
 import { StatusBadge } from '../components/StatusBadge'
 import { SearchInput } from '../components/SearchInput'
-import { LoadingState } from '../components/States'
+import { LoadingState, ErrorState } from '../components/States'
 import { apiRequest } from '../api/client'
 import { getClients } from '../api/clients'
+import { useGlobalFilters } from '../context/FilterContext'
 import { Server, ArrowUpDown } from 'lucide-preact'
 import { Link } from 'wouter'
 
-import { formatIST } from '../utils/date'
+import { formatIST, parseUTCDate } from '../utils/date'
 
 const RANGE_HOURS: Record<TimeRange, number> = {
-  '15m': 1,
+  '15m': 0.25,
   '1h': 1,
   '6h': 6,
   '24h': 24,
@@ -29,9 +30,10 @@ const RANGE_MINUTES: Record<TimeRange, number> = {
   '7d': 10080,
 }
 
+// C17: delegate to the shared UTC-aware parser instead of always appending 'Z'.
 function parseChDate(value: string): Date | null {
   if (!value) return null
-  const d = new Date(value.replace(' ', 'T') + 'Z')
+  const d = parseUTCDate(value)
   return isNaN(d.getTime()) ? null : d
 }
 
@@ -43,11 +45,13 @@ function bucketLabel(value: string): string {
 
 export function Overview() {
   const [timeRange, setTimeRange] = useState<TimeRange>('24h')
+  const { activeTenant } = useGlobalFilters()
   const [overviewData, setOverviewData] = useState<any[]>([])
   const [clientCards, setClientCards] = useState<any[]>([])
   const [clients, setClients] = useState<any[]>([])
   const [trends, setTrends] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
 
   // Filters & Table state
   const [searchQuery, setSearchQuery] = useState('')
@@ -57,6 +61,7 @@ export function Overview() {
 
   const fetchData = () => {
     setLoading(true)
+    setLoadError(false)
     Promise.all([
       apiRequest<any[]>(`/reports/overview?minutes=${RANGE_MINUTES[timeRange]}`),
       apiRequest<any[]>(`/reports/trends?hours=${RANGE_HOURS[timeRange]}`),
@@ -69,7 +74,11 @@ export function Overview() {
         setClientCards(cards || [])
         setClients(clientList || [])
       })
-      .catch((err) => console.error('Failed to load system overview', err))
+      .catch((err) => {
+        // C22: surface the failure instead of silently showing an empty page.
+        console.error('Failed to load system overview', err)
+        setLoadError(true)
+      })
       .finally(() => setLoading(false))
   }
 
@@ -134,8 +143,10 @@ export function Overview() {
     }
   })
 
-  // Filtered & Sorted Clients
-  const filteredClients = enrichedClients.filter((c) => {
+  // C5: the global Active Project dropdown narrows the client table.
+  const filteredClients = enrichedClients
+    .filter((c) => activeTenant === 'ALL' || c.tenant_id === activeTenant)
+    .filter((c) => {
     const matchesSearch =
       c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       c.tenant_id.toLowerCase().includes(searchQuery.toLowerCase())
@@ -277,6 +288,12 @@ export function Overview() {
 
         {loading ? (
           <LoadingState message="Loading ERP client telemetries..." />
+        ) : loadError ? (
+          <ErrorState message="Failed to load the overview. Please try again." action={
+            <button type="button" onClick={fetchData} class="mt-2 bg-[#3b82f6] hover:bg-blue-600 text-white text-xs font-mono font-semibold px-3 py-1.5 rounded">
+              Retry
+            </button>
+          } />
         ) : (
           <div class="overflow-x-auto">
             <table class="w-full text-left text-xs border-collapse">

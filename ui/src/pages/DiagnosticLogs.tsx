@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'preact/hooks'
+import { useState, useEffect, useMemo, useRef } from 'preact/hooks'
 import { AppShell } from '../components/AppShell'
 import { SearchInput } from '../components/SearchInput'
 import { StatusBadge } from '../components/StatusBadge'
@@ -9,6 +9,7 @@ import { Database, ChevronRight, ChevronLeft, MousePointer, Navigation, Cpu, Ale
 
 import { formatIST } from '../utils/date'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
+import { useGlobalFilters } from '../context/FilterContext'
 import { ErrorOccurrencesModal } from '../components/ErrorOccurrencesModal'
 import { CreateIssueModal } from '../components/CreateIssueModal'
 import { useAuth } from '../hooks/useAuth'
@@ -27,7 +28,8 @@ export function DiagnosticLogs() {
   // Filters & Pagination
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search, 400)
-  const [tenantFilter, setTenantFilter] = useState('ALL')
+  // C5: the global Active Project dropdown drives this page.
+  const { activeTenant: tenantFilter, setActiveTenant: setTenantFilter } = useGlobalFilters()
   const [typeFilter, setTypeFilter] = useState('ALL')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize] = useState(50)
@@ -35,8 +37,11 @@ export function DiagnosticLogs() {
   const [totalPages, setTotalPages] = useState(1)
 
   const [expandedIndex, setExpandedIndex] = useState<number | null>(null)
+  const fetchSeqRef = useRef(0)
 
   const fetchDiagnostics = () => {
+    // C14: only the latest request may write state.
+    const seq = ++fetchSeqRef.current
     setLoading(true)
     let url = `/reports/diagnostics?page=${currentPage}&limit=${pageSize}`
     if (tenantFilter !== 'ALL') {
@@ -54,6 +59,7 @@ export function DiagnosticLogs() {
       apiRequest<any[]>('/clients'),
     ])
       .then(([res, clientList]) => {
+        if (seq !== fetchSeqRef.current) return
         if (Array.isArray(res)) {
           setEvents(res)
           setTotalCount(res.length)
@@ -65,8 +71,8 @@ export function DiagnosticLogs() {
         }
         setClients(clientList || [])
       })
-      .catch((err) => console.error('Failed to load diagnostic stream', err))
-      .finally(() => setLoading(false))
+      .catch((err) => { if (seq === fetchSeqRef.current) console.error('Failed to load diagnostic stream', err) })
+      .finally(() => { if (seq === fetchSeqRef.current) setLoading(false) })
   }
 
   useEffect(() => {
@@ -101,13 +107,17 @@ export function DiagnosticLogs() {
     }
   }
 
-  const occurrenceMap: Record<string, number> = {}
-  events.forEach((e) => {
-    if (e.event_type === 'error' || e.event_type === 'network_error' || e.event_type === 'memory_leak_warning' || e.http_status >= 400 || e.error_message) {
-      const key = e.error_message || e.url || 'unknown_error'
-      occurrenceMap[key] = (occurrenceMap[key] || 0) + 1
-    }
-  })
+  // P9: rebuild the occurrence map only when the events list changes.
+  const occurrenceMap: Record<string, number> = useMemo(() => {
+    const map: Record<string, number> = {}
+    events.forEach((e) => {
+      if (e.event_type === 'error' || e.event_type === 'network_error' || e.event_type === 'memory_leak_warning' || e.http_status >= 400 || e.error_message) {
+        const key = e.error_message || e.url || 'unknown_error'
+        map[key] = (map[key] || 0) + 1
+      }
+    })
+    return map
+  }, [events])
 
   return (
     <AppShell currentPath="/diagnostics" onRefresh={fetchDiagnostics}>

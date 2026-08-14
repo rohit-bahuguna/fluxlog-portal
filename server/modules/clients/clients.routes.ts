@@ -15,19 +15,20 @@ export const clientsRoutes = new Elysia({ prefix: '/api/v1/clients' })
   // List all registered clients
   .get('/', async ({ user, set }: any) => {
     if (!checkRole(user, ['ADMIN', 'DEVELOPER', 'TESTER'])) {
-      set.status = 401
-      return { status: 'error', message: 'Unauthorized' }
+      set.status = 403
+      return { status: 'error', message: 'Forbidden' }
     }
     const clients = await ClientsService.listClients()
     const hasViewPasswords = checkPermission(user, 'view_passwords')
+    const isAdmin = user?.role === 'ADMIN'
     const processedClients = clients.map((c: any) => {
       const tenant_id = c.tenantId
       const apiKey = hasViewPasswords ? c.apiKey : maskApiKey(c.apiKey)
-      return {
-        ...c,
-        tenant_id,
-        apiKey,
+      // S12: non-admin users do not see origin allowlists or creation metadata.
+      if (!isAdmin) {
+        return { id: c.id, name: c.name, tenantId: c.tenantId, tenant_id, apiKey, isActive: c.isActive }
       }
+      return { ...c, tenant_id, apiKey }
     })
     return { status: 'success', data: processedClients }
   })
@@ -54,8 +55,9 @@ export const clientsRoutes = new Elysia({ prefix: '/api/v1/clients' })
           }
         }
       } catch (err: any) {
+        console.error('[clients] register error:', err?.message || err)
         set.status = 400
-        return { status: 'error', message: err.message }
+        return { status: 'error', message: 'Failed to register client. The tenant ID may already be in use.' }
       }
     },
     {
@@ -71,19 +73,7 @@ export const clientsRoutes = new Elysia({ prefix: '/api/v1/clients' })
   .put(
     '/:id',
     async ({ user, params, body, set }: any) => {
-      if (!checkPermission(user, 'manage_clients')) {
-        set.status = 403
-        return { status: 'error', message: 'Forbidden: Missing manage_clients permission' }
-      }
-      const id = Number(params.id)
-      const { isActive, allowedOrigins } = body
-      try {
-        await ClientsService.updateClient(id, isActive, allowedOrigins)
-        return { status: 'success', message: 'Client configuration updated successfully' }
-      } catch (err: any) {
-        set.status = 400
-        return { status: 'error', message: err.message }
-      }
+      return updateClientHandler(user, params, body, set)
     },
     {
       body: t.Object({
@@ -92,3 +82,34 @@ export const clientsRoutes = new Elysia({ prefix: '/api/v1/clients' })
       }),
     }
   )
+
+  // C2: PATCH alias — the dashboard UI uses PATCH for client updates.
+  .patch(
+    '/:id',
+    async ({ user, params, body, set }: any) => {
+      return updateClientHandler(user, params, body, set)
+    },
+    {
+      body: t.Object({
+        isActive: t.Boolean(),
+        allowedOrigins: t.Union([t.String(), t.Null()]),
+      }),
+    }
+  )
+
+async function updateClientHandler(user: any, params: any, body: any, set: any) {
+  if (!checkPermission(user, 'manage_clients')) {
+    set.status = 403
+    return { status: 'error', message: 'Forbidden: Missing manage_clients permission' }
+  }
+  const id = Number(params.id)
+  const { isActive, allowedOrigins } = body
+  try {
+    await ClientsService.updateClient(id, isActive, allowedOrigins)
+    return { status: 'success', message: 'Client configuration updated successfully' }
+  } catch (err: any) {
+    console.error('[clients] update error:', err?.message || err)
+    set.status = 400
+    return { status: 'error', message: 'Failed to update client configuration' }
+  }
+}

@@ -22,6 +22,12 @@ export const portalUsers = mysqlTable('portal_users', {
   createdAt: timestamp('created_at').defaultNow(),
   isActive: tinyint('is_active').default(1),
   permissions: text('permissions'),
+  // S1: per-user tenant scoping (NULL = all tenants, ADMIN-only)
+  tenantId: varchar('tenant_id', { length: 100 }),
+  // S4: bumped on role/permission/active/password changes to invalidate JWTs
+  tokenVersion: int('token_version').default(0),
+  // S8: force password change on first login
+  mustChangePassword: tinyint('must_change_password').default(0),
 })
 
 // 3. issue_tickets

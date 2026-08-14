@@ -10,6 +10,13 @@ const dbConfig = {
   password: process.env.MYSQL_PASSWORD || 'root',
 }
 
+// S11: never run against default credentials outside development.
+if (process.env.NODE_ENV === 'production' && dbConfig.password === 'root') {
+  throw new Error(
+    'MYSQL_PASSWORD is unset (using the insecure default). Set a real password before running in production.'
+  )
+}
+
 // Automatically ensure the database exists before pool creation
 export async function ensureMysqlDatabase() {
   try {

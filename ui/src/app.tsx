@@ -1,4 +1,3 @@
-import { useEffect } from 'preact/hooks'
 import { Route, Switch } from 'wouter'
 import { Login } from './pages/Login'
 import { Overview } from './pages/Overview'
@@ -13,16 +12,22 @@ import { ProtectedRoute } from './components/ProtectedRoute'
 import { ToastProvider } from './hooks/useToast'
 import './styles/global.css'
 
+// C25: a proper 404 page instead of silently rendering the login screen.
+function NotFound() {
+  return (
+    <div class="min-h-screen flex items-center justify-center bg-[#0d0f14] text-center px-4">
+      <div>
+        <h1 class="font-mono text-5xl font-bold text-white mb-3">404</h1>
+        <p class="text-slate-400 font-mono text-sm mb-6">The page you are looking for does not exist.</p>
+        <a href="/" class="inline-block bg-[#3b82f6] hover:bg-blue-600 text-white text-sm font-mono font-semibold px-4 py-2 rounded">
+          Back to Overview
+        </a>
+      </div>
+    </div>
+  )
+}
+
 export function App() {
-  useEffect(() => {
-    const handlePageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) {
-        window.location.reload()
-      }
-    }
-    window.addEventListener('pageshow', handlePageShow)
-    return () => window.removeEventListener('pageshow', handlePageShow)
-  }, [])
   return (
     <ToastProvider>
       <Switch>
@@ -87,9 +92,9 @@ export function App() {
         </ProtectedRoute>
       </Route>
 
-      {/* Default Catch-all */}
+      {/* Default Catch-all: proper 404 (C25) */}
       <Route>
-        <Login />
+        <NotFound />
       </Route>
     </Switch>
     </ToastProvider>

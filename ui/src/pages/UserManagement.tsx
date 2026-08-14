@@ -144,6 +144,9 @@ export function UserManagement() {
     setEditRole(role)
     if (role === 'ADMIN') {
       setEditPermissions([...ALL_PERMISSIONS])
+    } else {
+      // C4: demoting an ADMIN must not carry the admin permission set forward.
+      setEditPermissions([])
     }
   }
 

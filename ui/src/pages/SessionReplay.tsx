@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'preact/hooks'
+import { useState, useEffect, useMemo } from 'preact/hooks'
 import { Link } from 'wouter'
 import { AppShell } from '../components/AppShell'
 import { StatusBadge } from '../components/StatusBadge'
@@ -50,8 +50,8 @@ export function SessionReplay({ sessionId: propSessionId }: SessionReplayProps) 
       return
     }
     setLoading(true)
-    apiRequest<any[]>(`/reports/session/${activeSessionId}`)
-      .then((data) => setTimeline(data || []))
+    apiRequest<{ events: any[]; truncated?: boolean }>(`/reports/session/${activeSessionId}`)
+      .then((data) => setTimeline(data?.events || []))
       .catch((err) => console.error('Failed to load session replay timeline', err))
       .finally(() => setLoading(false))
   }, [activeSessionId])
@@ -60,15 +60,19 @@ export function SessionReplay({ sessionId: propSessionId }: SessionReplayProps) 
   const firstEvent = timeline[0]
   const lastEvent = timeline[timeline.length - 1]
 
-  const occurrenceMap: Record<string, number> = {}
-  displayTimeline.forEach((e) => {
-    const rawType = e.event_type || e.type || 'unknown'
-    const isErr = rawType === 'error' || rawType === 'network_error' || e.http_status >= 400 || Boolean(e.error_message)
-    if (isErr) {
-      const key = e.error_message || e.url || 'unknown_error'
-      occurrenceMap[key] = (occurrenceMap[key] || 0) + 1
-    }
-  })
+  // P9: rebuild the occurrence map only when the timeline changes.
+  const occurrenceMap: Record<string, number> = useMemo(() => {
+    const map: Record<string, number> = {}
+    displayTimeline.forEach((e) => {
+      const rawType = e.event_type || e.type || 'unknown'
+      const isErr = rawType === 'error' || rawType === 'network_error' || e.http_status >= 400 || Boolean(e.error_message)
+      if (isErr) {
+        const key = e.error_message || e.url || 'unknown_error'
+        map[key] = (map[key] || 0) + 1
+      }
+    })
+    return map
+  }, [displayTimeline])
 
   const clientTenant =
     firstEvent?.tenant_id || (activeSessionId ? activeSessionId.split('_')[0] : 'None')

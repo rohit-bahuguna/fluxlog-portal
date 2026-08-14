@@ -11,7 +11,15 @@ export interface User {
 export function useAuth() {
   const [user, setUser] = useState<User | null>(() => {
     const saved = localStorage.getItem('portal_user')
-    return saved ? JSON.parse(saved) : null
+    if (!saved) return null
+    // C19: a corrupt profile must never crash the app at boot.
+    try {
+      const parsed = JSON.parse(saved)
+      return parsed && typeof parsed === 'object' ? parsed : null
+    } catch {
+      localStorage.removeItem('portal_user')
+      return null
+    }
   })
   const [loading, setLoading] = useState<boolean>(true)
 

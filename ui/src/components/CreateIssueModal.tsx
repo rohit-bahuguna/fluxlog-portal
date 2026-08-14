@@ -22,8 +22,7 @@ export function CreateIssueModal({
   onSuccess,
   initialData,
 }: CreateIssueModalProps) {
-  if (!isOpen) return null
-
+  // C3: hooks must run unconditionally — gate only the render below.
   const [title, setTitle] = useState(initialData?.title || '')
   const [description, setDescription] = useState(initialData?.description || '')
   const [tenantId, setTenantId] = useState(initialData?.tenant_id || 'Localhost')
@@ -85,6 +84,8 @@ export function CreateIssueModal({
         setErrorMsg(err.message || 'Failed to create issue ticket')
       })
   }
+
+  if (!isOpen) return null
 
   return (
     <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fadeIn font-sans">

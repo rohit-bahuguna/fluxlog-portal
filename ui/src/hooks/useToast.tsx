@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'preact/hooks'
+import { useState, useEffect, useRef } from 'preact/hooks'
 import { createContext } from 'preact'
 import { useContext } from 'preact/hooks'
 import { AlertCircle, CheckCircle, Info, AlertTriangle } from 'lucide-preact'
@@ -22,23 +22,23 @@ const ToastContext = createContext<ToastContextType | undefined>(undefined)
 
 export function ToastProvider({ children }: { children: any }) {
   const [toasts, setToasts] = useState<ToastMessage[]>([])
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([])
+
+  const removeToast = (id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id))
+  }
 
   const showToast = (message: string, type: ToastType = 'success') => {
     const id = Math.random().toString(36).substring(2, 9)
     setToasts((prev) => [...prev, { id, message, type }])
-    
-    // Auto-remove after 4 seconds
-    setTimeout(() => {
-      removeToast(id)
-    }, 4000)
+
+    // C21: track the auto-remove timer so it never fires after unmount.
+    const timer = setTimeout(() => removeToast(id), 4000)
+    timers.current.push(timer)
   }
 
   const showToastOnReload = (message: string, type: ToastType = 'success') => {
     sessionStorage.setItem('pending_toast', JSON.stringify({ message, type }))
-  }
-
-  const removeToast = (id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id))
   }
 
   // Check for any pending toasts from a previous page reload
@@ -52,6 +52,10 @@ export function ToastProvider({ children }: { children: any }) {
         console.error('Failed to parse pending toast', err)
       }
       sessionStorage.removeItem('pending_toast')
+    }
+    return () => {
+      timers.current.forEach(clearTimeout)
+      timers.current = []
     }
   }, [])
 

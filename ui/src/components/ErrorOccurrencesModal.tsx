@@ -19,8 +19,7 @@ export function ErrorOccurrencesModal({
   url,
   tenantId,
 }: ErrorOccurrencesModalProps) {
-  if (!isOpen) return null
-
+  // C3: hooks must run unconditionally — gate only the render below.
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<{
     totalCount: number
@@ -55,6 +54,8 @@ export function ErrorOccurrencesModal({
     (targetTitle || '').toLowerCase().includes('memory leak')
   )
 
+  if (!isOpen) return null
+
   return (
     <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fadeIn">
       <div
@@ -86,7 +87,7 @@ export function ErrorOccurrencesModal({
                       : 'bg-red-900/90 text-red-200 border-red-700/80'
                   }`}
                 >
-                  {data.totalCount || 1} Occurrences
+                  {data.totalCount} Occurrences
                 </span>
               </h3>
               <p
@@ -152,7 +153,7 @@ export function ErrorOccurrencesModal({
                                   : 'bg-red-950 text-red-300 border-red-800/60'
                               }`}
                             >
-                              {item.count || 1}x
+                              {item.count}x
                             </span>
                           </div>
                         </div>

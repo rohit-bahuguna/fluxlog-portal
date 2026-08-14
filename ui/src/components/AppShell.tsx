@@ -28,11 +28,12 @@ export function AppShell({
 
   useEffect(() => {
     // Fetch registered clients/projects for dropdown (memoized module-level cache
-    // so Overview, Issues, modals & this shell don't fire N parallel /clients calls)
+    // so Overview, Issues, modals & this shell don't fire N parallel /clients calls).
+    // C24: refetch on navigation so a newly registered client appears without a reload.
     getClients()
       .then((data) => setClients(data || []))
       .catch((err) => console.error('Failed to load projects list', err))
-  }, [])
+  }, [currentPath])
 
   const handleRefresh = async () => {
     if (!onRefresh) return

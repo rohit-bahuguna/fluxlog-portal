@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Monitoring Portal — one-file setup for Windows, Linux & Ubuntu.
+# Fluxlog Portal — one-file setup for Windows, Linux & Ubuntu.
 #
 # Usage:
 #   bash scripts/start.sh          # set up databases + start the Docker stack
