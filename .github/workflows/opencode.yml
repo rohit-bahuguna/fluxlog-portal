@@ -1,0 +1,45 @@
+name: opencode
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: 'What should I do?'
+        required: true
+        type: string
+      base_branch:
+        description: 'Base branch to work from'
+        required: false
+        default: 'main'
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  opencode:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.base_branch }}
+          persist-credentials: false
+
+      - name: Configure git identity
+        run: |
+          git config --global user.name "Rohit Bahuguna"
+          git config --global user.email "rohitbahuguna.work@gmail.com"
+
+      - name: Run OpenCode
+        uses: anomalyco/opencode/github@latest
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
+        with:
+          model: opencode-go/deepseek-v4-flash
+          use_github_token: true
+          prompt: ${{ inputs.task }}
