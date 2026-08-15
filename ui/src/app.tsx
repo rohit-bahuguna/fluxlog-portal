@@ -1,5 +1,6 @@
 import { Route, Switch } from 'wouter'
 import { Login } from './pages/Login'
+import { ChangePassword } from './pages/ChangePassword'
 import { Overview } from './pages/Overview'
 import { DiagnosticLogs } from './pages/DiagnosticLogs'
 import { CrashCenter } from './pages/CrashCenter'
@@ -32,7 +33,11 @@ export function App() {
     <ToastProvider>
       <Switch>
         <Route path="/login" component={Login} />
-        
+
+        <Route path="/change-password">
+          <ChangePassword />
+        </Route>
+
         <Route path="/">
           <ProtectedRoute requiredPermission="view_overview">
             <Overview />

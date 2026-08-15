@@ -32,6 +32,8 @@ export interface UserPayload {
   ver?: number
   /** S1: per-user tenant scoping (undefined = all tenants, ADMIN-only). */
   tenantId?: string | null
+  /** S7: forces a password change on first login (cleared after change-password). */
+  mustChangePassword?: boolean
 }
 
 export function generateToken(payload: UserPayload): string {

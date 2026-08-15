@@ -6,6 +6,7 @@ export interface User {
   email: string
   role: 'ADMIN' | 'DEVELOPER' | 'TESTER'
   permissions?: string[]
+  mustChangePassword?: boolean
 }
 
 export function useAuth() {

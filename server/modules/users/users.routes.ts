@@ -3,7 +3,7 @@ import { UsersService } from './users.service'
 import { authMiddleware } from '../../middleware/auth.middleware'
 import { checkPermission } from '../../middleware/rbac.middleware'
 
-const PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/
+export const PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/
 
 export const usersRoutes = new Elysia({ prefix: '/api/v1/users' })
   .use(authMiddleware)
