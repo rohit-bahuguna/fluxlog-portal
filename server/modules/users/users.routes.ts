@@ -1,13 +1,13 @@
 import { Elysia } from 'elysia'
 import { UsersService } from './users.service'
-import { authMiddleware } from '../../middleware/auth.middleware'
+import { authMiddleware, type UserPayload } from '../../middleware/auth.middleware'
 import { checkPermission } from '../../middleware/rbac.middleware'
 
 const PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/
 
 export const usersRoutes = new Elysia({ prefix: '/api/v1/users' })
   .use(authMiddleware)
-  .get('/', async ({ user, set }: any) => {
+  .get('/', async ({ user, set }: { user: UserPayload | null; set: any }) => {
     if (!user) {
       set.status = 401
       return { status: 'error', message: 'Unauthorized' }
@@ -25,7 +25,11 @@ export const usersRoutes = new Elysia({ prefix: '/api/v1/users' })
       }))
     return { status: 'success', data: redacted }
   })
-  .post('/', async ({ user, body, set }: any) => {
+  .post('/', async ({ user, body, set }: { user: UserPayload | null; body: any; set: any }) => {
+    if (!user) {
+      set.status = 401
+      return { status: 'error', message: 'Unauthorized' }
+    }
     if (!checkPermission(user, 'manage_users')) {
       set.status = 403
       return { status: 'error', message: 'Forbidden: Missing manage_users permission' }
@@ -49,7 +53,11 @@ export const usersRoutes = new Elysia({ prefix: '/api/v1/users' })
       return { status: 'error', message: 'Failed to create user' }
     }
   })
-  .patch('/:id', async ({ user, params, body, set }: any) => {
+  .patch('/:id', async ({ user, params, body, set }: { user: UserPayload | null; params: any; body: any; set: any }) => {
+    if (!user) {
+      set.status = 401
+      return { status: 'error', message: 'Unauthorized' }
+    }
     if (!checkPermission(user, 'manage_users')) {
       set.status = 403
       return { status: 'error', message: 'Forbidden: Missing manage_users permission' }
@@ -102,7 +110,11 @@ export const usersRoutes = new Elysia({ prefix: '/api/v1/users' })
       return { status: 'error', message: 'Failed to update user' }
     }
   })
-  .delete('/:id', async ({ user, params, set }: any) => {
+  .delete('/:id', async ({ user, params, set }: { user: UserPayload | null; params: any; set: any }) => {
+    if (!user) {
+      set.status = 401
+      return { status: 'error', message: 'Unauthorized' }
+    }
     if (!checkPermission(user, 'manage_users')) {
       set.status = 403
       return { status: 'error', message: 'Forbidden: Missing manage_users permission' }

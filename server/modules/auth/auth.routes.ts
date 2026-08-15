@@ -1,6 +1,6 @@
 import { Elysia } from 'elysia'
 import { AuthService } from './auth.service'
-import { authMiddleware } from '../../middleware/auth.middleware'
+import { authMiddleware, type UserPayload } from '../../middleware/auth.middleware'
 import { loginRateLimiter, isJsonContentType } from '../../middleware/rate-limit'
 
 export const authRoutes = new Elysia({ prefix: '/api/v1/auth' })
@@ -9,7 +9,7 @@ export const authRoutes = new Elysia({ prefix: '/api/v1/auth' })
   // Login route — Sets secure HttpOnly Cookie
   .post(
     '/login',
-    async ({ body, request, set }: any) => {
+    async ({ body, request, set }: { body: any; request: Request; set: any }) => {
       if (!loginRateLimiter(request)) {
         set.status = 429
         return { status: 'error', message: 'Too many login attempts. Please try again later.' }
@@ -59,7 +59,7 @@ export const authRoutes = new Elysia({ prefix: '/api/v1/auth' })
   )
 
   // Logout route — Clears Cookie
-  .post('/logout', ({ set }: any) => {
+  .post('/logout', ({ set }: { set: any }) => {
     set.cookie = {
       portal_token: {
         value: '',
@@ -74,7 +74,7 @@ export const authRoutes = new Elysia({ prefix: '/api/v1/auth' })
   })
 
   // Me route — Validates user session
-  .get('/me', ({ user, set }: any) => {
+  .get('/me', ({ user, set }: { user: UserPayload | null; set: any }) => {
     if (!user) {
       set.status = 401
       return { status: 'error', message: 'Unauthorized' }

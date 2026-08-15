@@ -1,7 +1,19 @@
 import { Elysia, t } from 'elysia'
+import type { Static } from '@sinclair/typebox'
 import { ClientsService } from './clients.service'
-import { authMiddleware } from '../../middleware/auth.middleware'
+import { authMiddleware, type UserPayload } from '../../middleware/auth.middleware'
 import { checkRole, checkPermission } from '../../middleware/rbac.middleware'
+
+const createClientSchema = t.Object({
+  name: t.String(),
+  tenantId: t.String(),
+  allowedOrigins: t.Optional(t.String()),
+})
+
+const updateClientSchema = t.Object({
+  isActive: t.Boolean(),
+  allowedOrigins: t.Union([t.String(), t.Null()]),
+})
 
 function maskApiKey(key: string): string {
   if (!key) return 'flux_live_••••••••'
@@ -13,7 +25,7 @@ export const clientsRoutes = new Elysia({ prefix: '/api/v1/clients' })
   .use(authMiddleware)
 
   // List all registered clients
-  .get('/', async ({ user, set }: any) => {
+  .get('/', async ({ user, set }: { user: UserPayload | null; set: any }) => {
     if (!checkRole(user, ['ADMIN', 'DEVELOPER', 'TESTER'])) {
       set.status = 403
       return { status: 'error', message: 'Forbidden' }
@@ -36,7 +48,7 @@ export const clientsRoutes = new Elysia({ prefix: '/api/v1/clients' })
   // Register a new client
   .post(
     '/',
-    async ({ user, body, set }: any) => {
+    async ({ user, body, set }: { user: UserPayload | null; body: Static<typeof createClientSchema>; set: any }) => {
       if (!checkPermission(user, 'manage_clients')) {
         set.status = 403
         return { status: 'error', message: 'Forbidden: Missing manage_clients permission' }
@@ -61,43 +73,33 @@ export const clientsRoutes = new Elysia({ prefix: '/api/v1/clients' })
       }
     },
     {
-      body: t.Object({
-        name: t.String(),
-        tenantId: t.String(),
-        allowedOrigins: t.Optional(t.String()),
-      }),
+      body: createClientSchema,
     }
   )
 
   // Update client configuration (origins/status)
   .put(
     '/:id',
-    async ({ user, params, body, set }: any) => {
+    async ({ user, params, body, set }: { user: UserPayload | null; params: { id: string }; body: Static<typeof updateClientSchema>; set: any }) => {
       return updateClientHandler(user, params, body, set)
     },
     {
-      body: t.Object({
-        isActive: t.Boolean(),
-        allowedOrigins: t.Union([t.String(), t.Null()]),
-      }),
+      body: updateClientSchema,
     }
   )
 
   // C2: PATCH alias — the dashboard UI uses PATCH for client updates.
   .patch(
     '/:id',
-    async ({ user, params, body, set }: any) => {
+    async ({ user, params, body, set }: { user: UserPayload | null; params: { id: string }; body: Static<typeof updateClientSchema>; set: any }) => {
       return updateClientHandler(user, params, body, set)
     },
     {
-      body: t.Object({
-        isActive: t.Boolean(),
-        allowedOrigins: t.Union([t.String(), t.Null()]),
-      }),
+      body: updateClientSchema,
     }
   )
 
-async function updateClientHandler(user: any, params: any, body: any, set: any) {
+async function updateClientHandler(user: UserPayload | null, params: { id: string }, body: Static<typeof updateClientSchema>, set: any) {
   if (!checkPermission(user, 'manage_clients')) {
     set.status = 403
     return { status: 'error', message: 'Forbidden: Missing manage_clients permission' }

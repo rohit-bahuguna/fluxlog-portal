@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken'
+import { Elysia } from 'elysia'
 import { db } from '../db/mysql'
 import { portalUsers } from '../db/schema'
 import { eq } from 'drizzle-orm'
@@ -95,33 +96,35 @@ async function checkUserValid(id: number, ver: number): Promise<boolean> {
   }
 }
 
-export const authMiddleware = (app: any) =>
-  app.derive(async ({ headers, cookie }: any) => {
-    // 1. Check secure HttpOnly Cookie first
-    let token = cookie?.portal_token?.value
+export const authMiddleware = (app: Elysia) =>
+  app.derive(
+    async ({ headers, cookie }: { headers: Record<string, string | undefined>; cookie: any }): Promise<{ user: UserPayload | null }> => {
+      // 1. Check secure HttpOnly Cookie first
+      let token = cookie?.portal_token?.value
 
-    // 2. Fallback to Bearer token inside Authorization Header
-    if (!token) {
-      const authHeader = headers['authorization']
-      if (authHeader && authHeader.startsWith('Bearer ')) {
-        token = authHeader.substring(7)
+      // 2. Fallback to Bearer token inside Authorization Header
+      if (!token) {
+        const authHeader = headers['authorization']
+        if (authHeader && authHeader.startsWith('Bearer ')) {
+          token = authHeader.substring(7)
+        }
       }
-    }
 
-    if (!token) {
-      return { user: null }
-    }
+      if (!token) {
+        return { user: null }
+      }
 
-    const payload = verifyToken(token)
-    if (!payload) {
-      return { user: null }
-    }
+      const payload = verifyToken(token)
+      if (!payload) {
+        return { user: null }
+      }
 
-    // 3. S4: reject stale/invalidated tokens
-    const valid = await checkUserValid(payload.id, payload.ver || 0)
-    if (!valid) {
-      return { user: null }
-    }
+      // 3. S4: reject stale/invalidated tokens
+      const valid = await checkUserValid(payload.id, payload.ver || 0)
+      if (!valid) {
+        return { user: null }
+      }
 
-    return { user: payload }
-  })
+      return { user: payload }
+    }
+  )
