@@ -31,8 +31,9 @@ CREATE TABLE IF NOT EXISTS portal_users (
 );
 
 -- Seed default Super Admin.
--- Hash below is a real bcrypt (rounds 10) of 'admin123' — generated with
--- bcryptjs: $2b$10$Wyb.FIOpKzgOt8CxScBfQe5yH5InawDqwrQwdpRN9dXdi.qVw0c8O
+-- The hash below is the bcrypt(10) hash seeded for this account. The plaintext
+-- credential is never documented here; the seeded admin is forced to change its
+-- password on first login (see 008_force_seed_password_change.sql).
 -- UPDATE on duplicate fixes legacy installs that were seeded with a fake hash.
 INSERT INTO
     portal_users (

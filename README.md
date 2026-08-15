@@ -19,7 +19,10 @@ bun run dev            # API on http://localhost:4000 (auto-runs DB migrations)
 bun run ui:dev         # Vite dev server for the SPA
 ```
 
-Default seed admin: `[EMAIL_ADDRESS]` / `admin123`
+The seeded admin account (`admin@rohit.com`) is created by the database
+migrations with a non-documented credential and is **forced to change its
+password on first login**. No default password is published in this repository;
+after the first login, sign in with the new password you set.
 
 ## Run with Docker — one-command setup (`scripts/start.sh`)
 

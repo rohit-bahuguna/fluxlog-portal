@@ -16,7 +16,12 @@ export function Login() {
     setLoading(true)
 
     try {
-      await login(email, password)
+      const user = await login(email, password)
+      if (user.mustChangePassword) {
+        showToastOnReload('You must set a new password before using the portal.')
+        window.location.href = '/change-password'
+        return
+      }
       showToastOnReload('Successfully signed in!')
       window.location.href = '/'
     } catch (err: any) {

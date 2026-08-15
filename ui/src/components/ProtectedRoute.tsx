@@ -21,6 +21,13 @@ export function ProtectedRoute({ children, requiredPermission }: ProtectedRouteP
     }
   }, [loading, user])
 
+  // S7: a user who must change their password cannot use the portal until they do.
+  useEffect(() => {
+    if (!loading && user && user.mustChangePassword) {
+      navigate('/change-password', { replace: true })
+    }
+  }, [loading, user])
+
   // Determine allowed pages for root redirection
   const isRoot = window.location.pathname === '/' || window.location.pathname === ''
   const hasRootAccess = requiredPermission ? hasPermission(requiredPermission) : true
