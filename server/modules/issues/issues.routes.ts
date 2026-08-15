@@ -1,6 +1,6 @@
 import { Elysia, t } from 'elysia'
 import { IssuesService } from './issues.service'
-import { authMiddleware } from '../../middleware/auth.middleware'
+import { authMiddleware, type UserPayload } from '../../middleware/auth.middleware'
 import { checkRole, checkPermission, resolveTenant } from '../../middleware/rbac.middleware'
 
 export const issuesRoutes = new Elysia({ prefix: '/api/v1/issues' })
@@ -10,7 +10,7 @@ export const issuesRoutes = new Elysia({ prefix: '/api/v1/issues' })
    * GET /api/v1/issues
    * List tickets with filters & metrics summary (Available to all logged in users with view access)
    */
-  .get('/', async ({ user, query, set }: any) => {
+  .get('/', async ({ user, query, set }: { user: UserPayload | null; query: any; set: any }) => {
     if (!checkPermission(user, 'view_issues')) {
       set.status = 403
       return { status: 'error', message: 'Forbidden: Missing view_issues permission' }
@@ -29,7 +29,7 @@ export const issuesRoutes = new Elysia({ prefix: '/api/v1/issues' })
    * POST /api/v1/issues
    * Manually create a ticket from Diagnostic Logs / UI (Requires create_ticket permission)
    */
-  .post('/', async ({ user, body, set }: any) => {
+  .post('/', async ({ user, body, set }: { user: UserPayload | null; body: any; set: any }) => {
     if (!checkPermission(user, 'create_ticket')) {
       set.status = 403
       return { status: 'error', message: 'Forbidden: Missing create_ticket permission' }
@@ -66,7 +66,7 @@ export const issuesRoutes = new Elysia({ prefix: '/api/v1/issues' })
    * PATCH /api/v1/issues/:id
    * Update status, severity, or assignment of an issue ticket
    */
-  .patch('/:id', async ({ user, params, body, set }: any) => {
+  .patch('/:id', async ({ user, params, body, set }: { user: UserPayload | null; params: any; body: any; set: any }) => {
     if (!user) {
       set.status = 401
       return { status: 'error', message: 'Unauthorized' }
@@ -126,7 +126,7 @@ export const issuesRoutes = new Elysia({ prefix: '/api/v1/issues' })
    * DELETE /api/v1/issues/:id
    * Delete an issue ticket (Requires delete_ticket permission)
    */
-  .delete('/:id', async ({ user, params, set }: any) => {
+  .delete('/:id', async ({ user, params, set }: { user: UserPayload | null; params: any; set: any }) => {
     if (!user) {
       set.status = 401
       return { status: 'error', message: 'Unauthorized' }

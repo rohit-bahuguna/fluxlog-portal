@@ -10,6 +10,12 @@ interface CachedClientSecurity {
   expiresAt: number
 }
 
+export type TelemetryCredentials = {
+  apiKey: string | undefined
+  projectId: string | undefined
+  origin: string | null | undefined
+}
+
 const clientCache = new Map<string, CachedClientSecurity>()
 const CACHE_TTL_MS = 5 * 60 * 1000 // 5 minutes
 
@@ -49,7 +55,7 @@ export function invalidateTelemetryCache(apiKey?: string) {
 export async function authorizeTelemetryUpload(
   apiKey: string,
   projectId: string,
-  origin: string | null
+  origin: string | null | undefined
 ): Promise<{ authorized: boolean; statusCode: number; message: string }> {
   const now = Date.now()
   let cached = clientCache.get(apiKey)
@@ -114,20 +120,23 @@ export async function authorizeTelemetryUpload(
 }
 
 export const telemetrySecurity = new Elysia()
-  .derive({ as: 'global' }, ({ headers, request }: any) => {
-    const apiKey = headers['x-api-key']
-    const projectId = headers['x-project-id'] || headers['x-tenant-id']
-    const origin = headers['origin'] || request.headers.get('origin')
+  .derive(
+    { as: 'global' },
+    ({ headers, request }: { headers: Record<string, string | undefined>; request: Request }): { telemetryCredentials: TelemetryCredentials } => {
+      const apiKey = headers['x-api-key']
+      const projectId = headers['x-project-id'] || headers['x-tenant-id']
+      const origin = headers['origin'] || request.headers.get('origin')
 
-    return {
-      telemetryCredentials: { apiKey, projectId, origin }
+      return {
+        telemetryCredentials: { apiKey, projectId, origin }
+      }
     }
-  })
+  )
   .macro(({ onBeforeHandle }) => ({
     isSecureTelemetry(enabled: boolean) {
       if (!enabled) return
 
-      onBeforeHandle(async ({ telemetryCredentials, set }: any) => {
+      onBeforeHandle(async ({ telemetryCredentials, set }: { telemetryCredentials: TelemetryCredentials; set: any }) => {
         const { apiKey, projectId, origin } = telemetryCredentials
 
         if (!apiKey) {

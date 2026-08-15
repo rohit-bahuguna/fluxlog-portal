@@ -1,6 +1,7 @@
 import { Elysia, t } from 'elysia'
+import type { Static } from '@sinclair/typebox'
 import { IngestService } from './ingest.service'
-import { telemetrySecurity } from '../../middleware/telemetry-security'
+import { telemetrySecurity, type TelemetryCredentials } from '../../middleware/telemetry-security'
 import { ingestRateLimiter, isJsonContentType } from '../../middleware/rate-limit'
 
 // Schema for diagnostics timeline payloads
@@ -77,7 +78,7 @@ export const ingestRoutes = new Elysia({ prefix: '/api/v1' })
   // Ingest Client Diagnostics payload (Primary SDK sync)
   .post(
     '/monitoring/sync',
-    async ({ body, request, telemetryCredentials, set }: any) => {
+    async ({ body, request, telemetryCredentials, set }: { body: Static<typeof diagnosticsSchema>; request: Request; telemetryCredentials: TelemetryCredentials; set: any }) => {
       const limit = enforceIngestLimits(request)
       if (!limit.allowed) {
         set.status = limit.status
@@ -102,7 +103,7 @@ export const ingestRoutes = new Elysia({ prefix: '/api/v1' })
   // Ingest Client Diagnostics payload (Alias/Legacy endpoint)
   .post(
     '/ingest/diagnostics',
-    async ({ body, request, telemetryCredentials, set }: any) => {
+    async ({ body, request, telemetryCredentials, set }: { body: Static<typeof diagnosticsSchema>; request: Request; telemetryCredentials: TelemetryCredentials; set: any }) => {
       const limit = enforceIngestLimits(request)
       if (!limit.allowed) {
         set.status = limit.status
@@ -127,7 +128,7 @@ export const ingestRoutes = new Elysia({ prefix: '/api/v1' })
   // Ingest Business Audit Action Log
   .post(
     '/ingest/actions',
-    async ({ body, request, telemetryCredentials, set }: any) => {
+    async ({ body, request, telemetryCredentials, set }: { body: Static<typeof actionSchema>; request: Request; telemetryCredentials: TelemetryCredentials; set: any }) => {
       const limit = enforceIngestLimits(request)
       if (!limit.allowed) {
         set.status = limit.status
