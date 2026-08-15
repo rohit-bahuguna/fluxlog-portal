@@ -187,8 +187,11 @@ export function UserManagement() {
         method: 'POST',
         body: JSON.stringify({ email: inviteEmail, role: inviteRole, permissions: permsToSubmit }),
       })
-      const defaultPasswordText = hasPermission('view_passwords') ? res.defaultPassword : '•••••••• (Requires View Passwords permission)'
-      setNotification(`User invited successfully! Initial default password: ${defaultPasswordText}`)
+      if (res.mustChangePassword) {
+        setNotification(`User ${inviteEmail} invited successfully! They will be required to set a password on first login.`)
+      } else {
+        setNotification(`User ${inviteEmail} invited successfully!`)
+      }
       setIsInviteModalOpen(false)
       setInviteEmail('')
       loadUsers()

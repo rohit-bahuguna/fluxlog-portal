@@ -48,7 +48,7 @@ export class UsersService {
       [email, hash, role, createdBy, permsJson, tenantId || null]
     )
 
-    return { id: result.insertId, email, role, permissions: permissions || [], defaultPassword }
+    return { id: result.insertId, email, role, permissions: permissions || [], mustChangePassword: true }
   }
 
   static async updateUser(
