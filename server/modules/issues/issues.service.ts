@@ -27,7 +27,21 @@ const SCAN_OVERLAP_MS = 60 * 1000
 const FIRST_RUN_WINDOW_DAYS = 30
 // P2: cap the number of groups a single detector pass creates.
 const MAX_SCAN_GROUPS = 5000
+// P5: bounded concurrency for per-group issue upserts. Kept at/below the MySQL
+// pool's connectionLimit (10) so batched GET_LOCK sections never queue long.
+const UPSERT_BATCH_SIZE = 10
 let detectorRunning = false
+
+/**
+ * P5: run `fn` over `items` in bounded concurrent batches instead of one
+ * sequential await per item (a large batch was N MySQL round-trips).
+ */
+export async function runInBatches<T>(items: T[], size: number, fn: (item: T) => Promise<unknown>) {
+  for (let i = 0; i < items.length; i += size) {
+    const batch = items.slice(i, i + size)
+    await Promise.all(batch.map(fn))
+  }
+}
 
 /**
  * C13: single source of truth for "is this event critical" across both detector paths.
@@ -445,35 +459,39 @@ export class IssuesService {
         }
       }
 
-      for (const g of memLeakGroups.values()) {
-        await IssuesService.createOrIncrementIssue({
-          title: `Memory Leak Warning: Baseline Exceeded (${g.memory} MB)`,
-          description: `Component RAM usage spiked past operational safety threshold on route ${g.url}.`,
-          tenant_id: g.tenant,
-          route_url: g.url,
-          error_key: `memory_leak_${g.url}`,
-          event_type: 'memory_leak_warning',
-          severity: 'CRITICAL',
-          created_by: 'AUTOMATED_DETECTOR',
-          session_id: g.sessionId,
-          occurrence_count: g.count,
-        })
-      }
+      // P5: bounded concurrent batches (upserts hold a GET_LOCK per
+      // tenant+error_key, so parallel groups can't create duplicate tickets).
+      const memLeakInputs: IssueTicketInput[] = Array.from(memLeakGroups.values(), (g) => ({
+        title: `Memory Leak Warning: Baseline Exceeded (${g.memory} MB)`,
+        description: `Component RAM usage spiked past operational safety threshold on route ${g.url}.`,
+        tenant_id: g.tenant,
+        route_url: g.url,
+        error_key: `memory_leak_${g.url}`,
+        event_type: 'memory_leak_warning',
+        severity: 'CRITICAL',
+        created_by: 'AUTOMATED_DETECTOR',
+        session_id: g.sessionId,
+        occurrence_count: g.count,
+      }))
+      await runInBatches(memLeakInputs, UPSERT_BATCH_SIZE, (input) =>
+        IssuesService.createOrIncrementIssue(input)
+      )
 
-      for (const g of freezeGroups.values()) {
-        await IssuesService.createOrIncrementIssue({
-          title: `Severe UI Freeze Lag (${g.duration}ms)`,
-          description: `Client UI main thread blocked for ${g.duration}ms on route ${g.url}.`,
-          tenant_id: g.tenant,
-          route_url: g.url,
-          error_key: `ui_freeze_${g.url}`,
-          event_type: 'ui_freeze',
-          severity: 'HIGH',
-          created_by: 'AUTOMATED_DETECTOR',
-          session_id: g.sessionId,
-          occurrence_count: g.count,
-        })
-      }
+      const freezeInputs: IssueTicketInput[] = Array.from(freezeGroups.values(), (g) => ({
+        title: `Severe UI Freeze Lag (${g.duration}ms)`,
+        description: `Client UI main thread blocked for ${g.duration}ms on route ${g.url}.`,
+        tenant_id: g.tenant,
+        route_url: g.url,
+        error_key: `ui_freeze_${g.url}`,
+        event_type: 'ui_freeze',
+        severity: 'HIGH',
+        created_by: 'AUTOMATED_DETECTOR',
+        session_id: g.sessionId,
+        occurrence_count: g.count,
+      }))
+      await runInBatches(freezeInputs, UPSERT_BATCH_SIZE, (input) =>
+        IssuesService.createOrIncrementIssue(input)
+      )
 
       // 2. Errors — C7: count per-key from the CURRENT batch only (no 24h window,
       //    no cross-sync accumulation), so occurrence counts can never inflate.
@@ -504,10 +522,12 @@ export class IssuesService {
         }
       }
 
+      // P5: bounded concurrent batches (GET_LOCK per tenant+error_key intact).
+      const errorInputs: IssueTicketInput[] = []
       for (const g of errorGroups.values()) {
         if (g.count < 3) continue // keep the original noise threshold (>= 3)
         const isCritical = isCriticalEvent(g.status, g.message)
-        await IssuesService.createOrIncrementIssue({
+        errorInputs.push({
           title: g.message || `HTTP ${g.status || 500} Network Failure`,
           description: g.stack || `Repeated failure detected on route: ${g.url}`,
           tenant_id: g.tenant,
@@ -520,6 +540,9 @@ export class IssuesService {
           occurrence_count: g.count,
         })
       }
+      await runInBatches(errorInputs, UPSERT_BATCH_SIZE, (input) =>
+        IssuesService.createOrIncrementIssue(input)
+      )
     } catch (err: any) {
       console.warn('Auto issue evaluation warning:', err.message || err)
     }
@@ -667,20 +690,49 @@ export class IssuesService {
 
       // C8: process in timestamp order and only advance the watermark past groups
       // that succeeded; on the first failure, stop (the rest re-scans next run).
+      // P5: run each bounded chunk concurrently while preserving that ordering —
+      // a failure never advances the watermark past the first failing group.
       groups.sort((a, b) => a.maxTs.getTime() - b.maxTs.getTime())
       let lastSuccessfulMax: Date | null = null
-      for (const group of groups) {
-        try {
-          await group.process()
+      for (let i = 0; i < groups.length; i += UPSERT_BATCH_SIZE) {
+        const chunk = groups.slice(i, i + UPSERT_BATCH_SIZE)
+        const results = await Promise.allSettled(chunk.map((group) => group.process()))
+
+        let firstFailureTs: number | null = null
+        for (let j = 0; j < results.length; j++) {
+          const group = chunk[j]
+          const result = results[j]
+          if (!group || !result) continue
+          if (result.status === 'rejected') {
+            const ts = group.maxTs.getTime()
+            if (firstFailureTs === null || ts < firstFailureTs) firstFailureTs = ts
+            console.warn(
+              `[detector] group failed at ${group.maxTs.toISOString()}; stopping pass:`,
+              result.reason instanceof Error ? result.reason.message : result.reason
+            )
+          }
+        }
+
+        if (firstFailureTs !== null) {
+          for (let j = 0; j < results.length; j++) {
+            const group = chunk[j]
+            const result = results[j]
+            if (!group || !result) continue
+            if (result.status === 'fulfilled' && group.maxTs.getTime() <= firstFailureTs) {
+              if (!lastSuccessfulMax || group.maxTs > lastSuccessfulMax) {
+                lastSuccessfulMax = group.maxTs
+              }
+            }
+          }
+          break
+        }
+
+        for (let j = 0; j < results.length; j++) {
+          const group = chunk[j]
+          if (!group) continue
           if (!lastSuccessfulMax || group.maxTs > lastSuccessfulMax) {
             lastSuccessfulMax = group.maxTs
           }
-        } catch (err: any) {
-          console.warn(
-            `[detector] group failed at ${group.maxTs.toISOString()}; stopping pass:`,
-            err?.message || err
-          )
-          break
         }
       }
 
