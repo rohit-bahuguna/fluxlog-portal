@@ -42,6 +42,9 @@ export interface DiagnosticsPayload {
   }>
 }
 
+export type ActionPayloadValue = string | number | boolean | null | Array<string | number | boolean | null>
+export type ActionPayload = Record<string, ActionPayloadValue>
+
 export interface ActionLogPayload {
   tenantId: string
   userId: string
@@ -49,7 +52,7 @@ export interface ActionLogPayload {
   module: string
   entity: string
   entityId: string
-  payload?: any
+  payload?: ActionPayload
   ipAddress?: string
   timestamp?: string
 }
@@ -78,6 +81,24 @@ export interface DiagnosticRow {
 
 /** Soft cap per sync payload — the SDK itself evicts its queue at 2000 events. */
 export const MAX_EVENTS_PER_SYNC = 2000
+
+/** Documented policy (S13): the action-log `payload` field is capped at 64 KB serialized. */
+export const MAX_ACTION_PAYLOAD_BYTES = 64 * 1024
+
+/** Returns an error message when the action `payload` is oversized, else null. */
+export function checkActionPayloadSize(payload: unknown): string | null {
+  if (payload === undefined || payload === null) return null
+  let size: number
+  try {
+    size = Buffer.byteLength(JSON.stringify(payload))
+  } catch {
+    return 'Action payload is not JSON-serializable'
+  }
+  if (size > MAX_ACTION_PAYLOAD_BYTES) {
+    return `Action payload exceeds the ${MAX_ACTION_PAYLOAD_BYTES}-byte size limit`
+  }
+  return null
+}
 
 /** Format an ISO timestamp as `YYYY-MM-DD HH:mm:ss.SSS` for ClickHouse DateTime64(3). */
 function toClickhouseTime(input?: string | number | null): string {
