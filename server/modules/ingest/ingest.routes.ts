@@ -1,5 +1,5 @@
 import { Elysia, t } from 'elysia'
-import { IngestService } from './ingest.service'
+import { IngestService, checkActionPayloadSize } from './ingest.service'
 import { telemetrySecurity } from '../../middleware/telemetry-security'
 import { ingestRateLimiter, isJsonContentType } from '../../middleware/rate-limit'
 
@@ -42,14 +42,24 @@ const diagnosticsSchema = t.Object({
   )
 })
 
+// Bounded JSON-like value for business audit payloads (scalars or arrays of
+// scalars only — no arbitrary nesting or unbounded depth).
+const actionPayloadValue = t.Union([
+  t.String(),
+  t.Number(),
+  t.Boolean(),
+  t.Null(),
+  t.Array(t.Union([t.String(), t.Number(), t.Boolean(), t.Null()]))
+])
+
 // Schema for business audit action payloads
-const actionSchema = t.Object({
+export const actionSchema = t.Object({
   userId: t.String(),
   action: t.String(),
   module: t.String(),
   entity: t.String(),
   entityId: t.String(),
-  payload: t.Optional(t.Any()),
+  payload: t.Optional(t.Record(t.String(), actionPayloadValue)),
   ipAddress: t.Optional(t.String()),
   timestamp: t.Optional(t.String())
 })
@@ -132,6 +142,11 @@ export const ingestRoutes = new Elysia({ prefix: '/api/v1' })
       if (!limit.allowed) {
         set.status = limit.status
         return { status: 'error', message: limit.message }
+      }
+      const payloadError = checkActionPayloadSize(body?.payload)
+      if (payloadError) {
+        set.status = 413
+        return { status: 'error', message: payloadError }
       }
       try {
         await IngestService.ingestAction(body as any, telemetryCredentials.projectId)
